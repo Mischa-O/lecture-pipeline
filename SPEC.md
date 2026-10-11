@@ -38,8 +38,12 @@ later corrects.
 
 ## Prerequisites
 
-- Python 3.10 or newer.
-- The `faster-whisper` package. Installing it pulls in CTranslate2 and PyAV.
+- Python 3.10 or newer. The environment is managed with [uv](https://docs.astral.sh/uv/):
+  dependencies are declared in `pyproject.toml`, locked in `uv.lock`, and installed by
+  `uv sync`. A committed `.python-version` pins the interpreter uv uses.
+- The `faster-whisper` package. Installing it pulls in CTranslate2 and PyAV. PyAV is
+  capped (see the note in `pyproject.toml`): faster-whisper calls a PyAV argument that a
+  later PyAV removed.
 
 A separate system `ffmpeg` binary is **not** required. faster-whisper decodes audio
 through PyAV, whose pip wheel bundles the ffmpeg libraries; PyAV reads the audio track
@@ -73,7 +77,9 @@ A directory walk treats a file as media when its extension, lowercased, is one o
 - Video: `.mp4`, `.mov`, `.mkv`, `.avi`, `.webm`, `.m4v`.
 - Audio: `.mp3`, `.m4a`, `.wav`, `.flac`, `.aac`, `.ogg`, `.opus`, `.wma`.
 
-A single file passed directly is transcribed whatever its extension.
+A single file passed directly is transcribed whatever its extension. Dotfiles and
+dot-directories (names starting with `.`, including macOS `._` companions) are skipped
+during a directory walk.
 
 ### Skip logic
 
@@ -116,7 +122,8 @@ One object per input, UTF-8, two-space indented:
   `importlib.metadata.version("video-to-transcript")`, so there is one copy.
 - `segments`: faster-whisper's segments in order. `start` and `end` are seconds from the
   start of the audio, written as faster-whisper reports them, not rounded. `text` is
-  trimmed of leading and trailing spaces.
+  trimmed of leading and trailing spaces, and a segment left empty by that trim is
+  dropped.
 
 ### Markdown — `clip.md`
 
@@ -124,29 +131,34 @@ The spoken text, nothing else, UTF-8: no timestamps, no heading, no metadata. Se
 texts are joined into paragraphs. A new paragraph (one blank line) starts when the gap
 between one segment's `end` and the next segment's `start` is more than two seconds;
 otherwise the next segment's text is appended to the current paragraph with a single
-space. The file ends with one newline.
+space. The file ends with one newline, except a transcript with no speech, which is an
+empty file.
 
 This file is the raw draft. The `transcript-cleanup` skill produces the readable final
 version.
 
 ## Behavior and failure
 
-The tool reports what it does, one line per input: transcribing, skipped, or done. When a
-directory holds many files, it processes them in sorted path order so runs are
-repeatable.
+For each input the tool prints a line: `transcribing` when it starts, then `done (N
+segments)` when it finishes, or `skipped` when the output already exists. It processes a
+directory in sorted path order, so runs are repeatable. A file it cannot transcribe (a
+corrupt or unsupported file) prints a `failed` line and the run moves on to the next one;
+the command exits non-zero if any file failed.
 
 It checks its prerequisites before using them and fails with one plain line naming what
 is wrong and the single action that fixes it — never a raw traceback:
 
 - The input path does not exist → name the path.
-- `faster-whisper` is not importable → say to install the project (`pip install -e .`).
+- `faster-whisper` is not importable → say to install the project (`uv sync`).
+- `faster-whisper`'s language table has moved (a version past the pin) → say the tool
+  needs an update.
 - The path is a directory containing no media files → say no audio or video files were
   found under it.
 - `--language` is not a code faster-whisper accepts → say so in one line.
-- The model is not cached and cannot be downloaded, for example no network on a first run
-  → say the model could not be downloaded and that the first run needs network access.
-- `--model` is not a real faster-whisper model → say so and give example names
-  (`tiny`, `base`, `small`, `medium`, `large-v3`).
+- The model cannot be loaded (an unknown model name, or no network for the first-run
+  download) → name both causes, with example model names (`tiny`, `base`, `small`,
+  `medium`, `large-v3`). faster-whisper gives no reliable signal to tell the two apart,
+  so the tool names both rather than guess.
 
 A model that is cached is loaded; one that is not is downloaded on first use, not an
 error.
@@ -158,6 +170,8 @@ video-to-transcript/
 ├── CLAUDE.md                 # how to work in this repo
 ├── SPEC.md                   # this file
 ├── pyproject.toml            # package metadata, deps, console-script entry point
+├── uv.lock                   # the locked dependency set
+├── .python-version           # the interpreter uv uses
 ├── .gitignore
 ├── .claude/
 │   └── skills/
@@ -167,16 +181,25 @@ video-to-transcript/
 │   └── video_to_transcript/
 │       ├── __init__.py       # __version__, read from package metadata
 │       ├── __main__.py       # enables `python -m video_to_transcript`
-│       ├── cli.py            # arguments, directory walk, per-file orchestration, messages
-│       ├── transcribe.py     # faster-whisper call → list of segments + metadata
-│       └── output.py         # write the JSON and the Markdown
+│       ├── cli.py            # arguments, media discovery, per-file orchestration, messages
+│       ├── transcribe.py     # faster-whisper call → Transcript
+│       ├── transcript.py     # the Segment and Transcript data shapes
+│       ├── output.py         # write the JSON and the Markdown
+│       └── errors.py         # TranscriptError, the one user-facing failure type
 └── tests/
-    └── test_output.py        # paragraph-break rule, skip logic, JSON shape
+    ├── test_output.py        # paragraph-break rule and JSON shape
+    ├── test_discovery.py     # media discovery, stem collisions, skip logic
+    ├── test_transcribe.py    # segment cleaning (trim and drop empty)
+    └── test_cli.py           # CLI orchestration: transcribe, skip, force, errors
 ```
 
-Keep the layers separate: `transcribe.py` knows faster-whisper and nothing about files;
-`output.py` knows the file formats and nothing about faster-whisper; `cli.py` joins them
-and owns every message the user sees.
+Keep the layers separate:
+
+- `transcribe.py` knows faster-whisper and nothing about files.
+- `output.py` knows the file formats, the output names, and nothing about faster-whisper.
+- `transcript.py` holds the `Segment` and `Transcript` shapes; `transcribe.py` and
+  `output.py` both depend on it.
+- `cli.py` joins them and owns every message the user sees.
 
 ## Safety
 

@@ -53,9 +53,11 @@ Branch names: `mischa-o/<description-with-dashes>/<YYYY-MM-DD>`.
 
 ## Setup
 
+The project uses [uv](https://docs.astral.sh/uv/). One command creates the environment
+from `uv.lock`:
+
 ```
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e .
+uv sync
 ```
 
 That installs faster-whisper, which brings CTranslate2 and PyAV. No separate `ffmpeg`
@@ -66,15 +68,15 @@ and needs network access; later runs are offline.
 ## Running the tool
 
 ```
-video-to-transcript /path/to/media --language en
-video-to-transcript talk.mp3 --language de --model medium
-video-to-transcript /path/to/media --force       # redo existing output
+uv run video-to-transcript /path/to/media --language en
+uv run video-to-transcript talk.mp3 --language de --model medium
+uv run video-to-transcript /path/to/media --force   # redo existing output
 ```
 
 A path may be a single media file (video or audio) or a directory searched recursively.
-Output lands next to each file: `clip.mp4` → `clip.json` + `clip.md`. A file that already
-has both output files is skipped unless `--force` is given; a file missing either one is
-re-processed. See `SPEC.md` for every flag and the output format.
+The tool writes output next to each file: `clip.mp4` → `clip.json` + `clip.md`. A file
+that already has both output files is skipped unless `--force` is given; a file missing
+either one is re-processed. See `SPEC.md` for every flag and the output format.
 
 ## The cleanup step
 
@@ -82,6 +84,16 @@ After transcription, correct a transcript by invoking the `transcript-cleanup` s
 file's output. It reads the `.json` and writes `clip.clean.md` — the text with misheard
 words fixed from context, punctuation and paragraphs restored, and headings added. The
 skill's instructions live in `.claude/skills/transcript-cleanup/SKILL.md`.
+
+## Tests
+
+```
+uv run pytest
+```
+
+The tests cover the pure logic (the Markdown paragraph rule, the JSON shape, media
+discovery, stem collisions, skip logic). Transcription itself is proven by running the
+tool on a real clip, not mocked.
 
 ## Conventions
 
