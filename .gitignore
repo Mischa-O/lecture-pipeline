@@ -10,7 +10,7 @@ build/
 # macOS
 .DS_Store
 
-# Sample media does not belong in the repo (its .json/.md transcripts land beside the
+# Sample media does not belong in the repo (its .vtt transcripts land beside the
 # source, normally outside this repo, so they are not listed here).
 *.mp4
 *.mov

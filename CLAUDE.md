@@ -5,11 +5,10 @@ Guidance for Claude Code working in this repository.
 ## What this repo is
 
 `video-to-transcript` turns videos and audio recordings into transcripts. The
-command-line tool transcribes each media file locally with faster-whisper and writes two
-files beside it: a `.json` with segment timestamps and text, and a `.md` with the text
-alone. A Claude skill in this repo, `transcript-cleanup`, then corrects the transcript,
-restores its punctuation and paragraphs, and adds headings. It writes a readable final
-`.md`.
+command-line tool transcribes each media file locally with faster-whisper and writes one
+file beside it: a `.vtt` (WebVTT) with segment timestamps and text. A Claude skill in this
+repo, `transcript-cleanup`, then corrects the transcript, restores its punctuation and
+paragraphs, and adds headings. It writes a cleaned `.clean.vtt` and a readable final `.md`.
 
 `SPEC.md` is the full contract for the tool. Read it before changing behavior.
 
@@ -74,9 +73,9 @@ uv run video-to-transcript /path/to/media --force   # redo existing output
 ```
 
 A path may be a single media file (video or audio) or a directory searched recursively.
-The tool writes output next to each file: `clip.mp4` → `clip.json` + `clip.md`. A file
-that already has both output files is skipped unless `--force` is given; a file missing
-either one is re-processed. See `SPEC.md` for every flag and the output format.
+The tool writes output next to each file: `clip.mp4` → `clip.vtt`. A file that already has
+its `.vtt` is skipped unless `--force` is given. See `SPEC.md` for every flag and the
+output format.
 
 On a terminal, a progress bar advances by audio position while a file transcribes; when
 output is piped or redirected, no bar is drawn. Before the first file, a one-line notice
@@ -85,9 +84,10 @@ says the model is loading and the first run downloads it.
 ## The cleanup step
 
 After transcription, correct a transcript by invoking the `transcript-cleanup` skill on a
-file's output. It reads the `.json` and writes `clip.clean.md` — the text with misheard
-words fixed from context, punctuation and paragraphs restored, and headings added. The
-skill's instructions live in `.claude/skills/transcript-cleanup/SKILL.md`.
+file's output. It reads the `.vtt` and writes `clip.clean.vtt` (the same cues, text
+corrected) and a readable `clip.md` — misheard words fixed from context, punctuation and
+paragraphs restored, and headings added. The skill's instructions live in
+`.claude/skills/transcript-cleanup/SKILL.md`.
 
 ## Tests
 
@@ -95,8 +95,8 @@ skill's instructions live in `.claude/skills/transcript-cleanup/SKILL.md`.
 uv run pytest
 ```
 
-The tests cover the pure logic (the Markdown paragraph rule, the JSON shape, media
-discovery, stem collisions, skip logic). Transcription itself is proven by running the
+The tests cover the pure logic (the WebVTT rendering, media discovery, stem collisions,
+skip logic). Transcription itself is proven by running the
 tool on a real clip, not mocked.
 
 ## Conventions

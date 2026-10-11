@@ -3,10 +3,10 @@ name: transcript-cleanup
 description: >-
   Correct a transcript produced by the video-to-transcript tool and turn it into a
   readable Markdown document. Use it when asked to clean up, correct, fix, or finalize a
-  transcript, or when pointed at a clip.json or clip.md that this repo's tool generated.
-  It reads the segment text, corrects words the transcriber misheard using the
-  surrounding context, restores punctuation and paragraphs, adds headings where they
-  help, and writes a readable clip.clean.md next to the source.
+  transcript, or when pointed at a clip.vtt that this repo's tool generated. It reads the
+  WebVTT cues, corrects words the transcriber misheard using the surrounding context,
+  restores punctuation and paragraphs, adds headings where they help, and writes a cleaned
+  clip.clean.vtt and a readable clip.md next to the source.
 ---
 
 # Transcript cleanup
@@ -20,13 +20,13 @@ from the sentences around it.
 
 The `video-to-transcript` tool's output for one media file:
 
-- `clip.json` — the segments, each with `start`, `end`, and `text`. Prefer this: the
-  timestamps show where one thought ends and the next begins, which guides paragraphing.
-- `clip.md` — the same text joined into paragraphs, if the JSON is not at hand.
+- `clip.vtt` — a WebVTT transcript: one cue per segment, each with a start time, an end
+  time, and the text. The timestamps show where one thought ends and the next begins,
+  which guides paragraphing.
 
 When given a directory, clean every transcript in it, searching subdirectories
-recursively to match the tool's directory walk. If a target has neither `clip.json` nor
-`clip.md`, say so in one line and do nothing — there is no transcript to clean.
+recursively to match the tool's directory walk. If a target has no `clip.vtt`, say so in
+one line and do nothing — there is no transcript to clean.
 
 ## What to do
 
@@ -38,7 +38,7 @@ recursively to match the tool's directory walk. If a target has neither `clip.js
    marks the speaker's phrasing implies. Join lines the transcriber split mid-sentence.
    Start a new sentence where a new thought begins.
 4. Paragraph it for reading. Group sentences into paragraphs by topic; a long gap
-   between segments in the JSON is a strong paragraph break.
+   between cues in the VTT usually marks a paragraph break.
 5. Add headings where they help. Give a transcript that moves through distinct topics a
    title and short subheadings that label each topic, so it is easy to scan. A short
    transcript on one topic needs no headings.
@@ -64,6 +64,10 @@ after another, is equally correct. Whoever does the work follows the steps above
 
 ## Output
 
-Write `clip.clean.md` next to the source: the corrected text as readable Markdown, with
-headings where they help and no timestamps or metadata. Leave the original `clip.json`
-and `clip.md` untouched, so the raw draft stays available.
+Write two files next to the source, and leave the original `clip.vtt` untouched so the raw
+draft stays available:
+
+- `clip.clean.vtt` — the same cues and timestamps as `clip.vtt`, with the text corrected.
+  Keep the `WEBVTT` header, one cue per timestamp range, and a blank line between cues.
+- `clip.md` — the corrected transcript as a readable Markdown document, with headings
+  where they help and no timestamps or metadata.

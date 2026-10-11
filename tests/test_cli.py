@@ -1,5 +1,4 @@
 import io
-import json
 import sys
 import types
 
@@ -48,16 +47,19 @@ def test_one_bad_file_does_not_abort_the_batch(tmp_path, monkeypatch, capsys):
     (tmp_path / "bad.mp3").write_bytes(b"")
     (tmp_path / "good.mp3").write_bytes(b"")
     assert cli.main([str(tmp_path), "--language", "en"]) == 1  # a file failed
-    assert (tmp_path / "good.json").exists()  # the good one was still processed
-    assert not (tmp_path / "bad.json").exists()
+    assert (tmp_path / "good.vtt").exists()  # the good one was still processed
+    assert not (tmp_path / "bad.vtt").exists()
     assert "bad.mp3: failed" in capsys.readouterr().err
 
 
 def test_transcribes_a_directory_and_writes_outputs(tmp_path, fake_model, capsys):
     (tmp_path / "a.mp3").write_bytes(b"")
     assert cli.main([str(tmp_path), "--language", "en", "--model", "tiny"]) == 0
-    assert (tmp_path / "a.json").exists()
-    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "hello\n"
+    assert (tmp_path / "a.vtt").read_text(encoding="utf-8") == (
+        "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nhello\n"
+    )
+    assert not (tmp_path / "a.json").exists()  # the tool writes only the .vtt
+    assert not (tmp_path / "a.md").exists()
     out = capsys.readouterr().out
     assert "transcribing" in out
     assert "done (1 segment)" in out
@@ -68,23 +70,22 @@ def test_skips_when_done_then_force_reprocesses(tmp_path, fake_model, capsys):
     cli.main([str(tmp_path), "--language", "en"])
     capsys.readouterr()
     # A skip leaves existing output untouched.
-    (tmp_path / "a.md").write_text("STALE", encoding="utf-8")
-    (tmp_path / "a.json").write_text("STALE", encoding="utf-8")
+    (tmp_path / "a.vtt").write_text("STALE", encoding="utf-8")
     assert cli.main([str(tmp_path), "--language", "en"]) == 0
     assert "skipped" in capsys.readouterr().out
-    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "STALE"
-    assert (tmp_path / "a.json").read_text(encoding="utf-8") == "STALE"
-    # --force rewrites both files.
+    assert (tmp_path / "a.vtt").read_text(encoding="utf-8") == "STALE"
+    # --force rewrites the output.
     assert cli.main([str(tmp_path), "--language", "en", "--force"]) == 0
     forced = capsys.readouterr().out
     assert "transcribing" in forced
     assert "skipped" not in forced
-    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "hello\n"
-    assert json.loads((tmp_path / "a.json").read_text(encoding="utf-8"))["segments"]
+    assert (tmp_path / "a.vtt").read_text(encoding="utf-8").startswith("WEBVTT\n\n")
 
 
-def test_flags_reach_the_transcriber_and_output(tmp_path, monkeypatch, capsys):
-    received = {}
+def _recording_transcriber(received: dict):
+    """A transcriber that records the model and compute type it was built with, and the
+    language it was asked to transcribe. The bare VTT records none of these, so the flags
+    are checked where they are used, not in the output."""
 
     class Recording(FakeTranscriber):
         def __init__(self, model, compute_type):
@@ -92,21 +93,27 @@ def test_flags_reach_the_transcriber_and_output(tmp_path, monkeypatch, capsys):
             received["model"] = model
             received["compute_type"] = compute_type
 
-    monkeypatch.setattr(cli, "Transcriber", Recording)
+        def transcribe(self, path, language, progress=None):
+            received["language"] = language
+            return super().transcribe(path, language, progress)
+
+    return Recording
+
+
+def test_flags_reach_the_transcriber(tmp_path, monkeypatch):
+    received: dict = {}
+    monkeypatch.setattr(cli, "Transcriber", _recording_transcriber(received))
     (tmp_path / "a.mp3").write_bytes(b"")
     cli.main([str(tmp_path), "--language", "de", "--model", "medium", "--compute-type", "float32"])
-    data = json.loads((tmp_path / "a.json").read_text(encoding="utf-8"))
-    assert data["language"] == "de"
-    assert data["model"] == "medium"
-    assert received == {"model": "medium", "compute_type": "float32"}
+    assert received == {"model": "medium", "compute_type": "float32", "language": "de"}
 
 
-def test_defaults_apply_when_no_flags_given(tmp_path, fake_model):
+def test_defaults_apply_when_no_flags_given(tmp_path, monkeypatch):
+    received: dict = {}
+    monkeypatch.setattr(cli, "Transcriber", _recording_transcriber(received))
     (tmp_path / "a.mp3").write_bytes(b"")
     cli.main([str(tmp_path)])
-    data = json.loads((tmp_path / "a.json").read_text(encoding="utf-8"))
-    assert data["language"] == "en"
-    assert data["model"] == "small"
+    assert received == {"model": "small", "compute_type": "int8", "language": "en"}
 
 
 def test_stem_collision_reports_and_exits_nonzero(tmp_path, fake_model, capsys):
@@ -124,8 +131,7 @@ def test_invalid_language_reports_and_exits_nonzero(tmp_path, fake_model, capsys
 
 def test_all_skipped_run_never_constructs_the_model(tmp_path, monkeypatch, capsys):
     (tmp_path / "a.mp3").write_bytes(b"")
-    (tmp_path / "a.json").write_text("{}", encoding="utf-8")
-    (tmp_path / "a.md").write_text("x", encoding="utf-8")
+    (tmp_path / "a.vtt").write_text("WEBVTT\n", encoding="utf-8")
 
     class Exploding:
         def __init__(self, *args, **kwargs):
@@ -300,7 +306,6 @@ def test_model_loads_once_and_notice_prints_once_across_files(tmp_path, monkeypa
 
 def test_no_model_loading_notice_on_an_all_skipped_run(tmp_path, fake_model, capsys):
     (tmp_path / "a.mp3").write_bytes(b"")
-    (tmp_path / "a.json").write_text("{}", encoding="utf-8")
-    (tmp_path / "a.md").write_text("x", encoding="utf-8")
+    (tmp_path / "a.vtt").write_text("WEBVTT\n", encoding="utf-8")
     cli.main([str(tmp_path), "--language", "en"])
     assert "loading the" not in capsys.readouterr().out

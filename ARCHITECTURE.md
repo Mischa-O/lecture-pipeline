@@ -1,13 +1,13 @@
-# Architecture Contract — v2
+# Architecture Contract — v3
 > Binding. The enforce skill holds the code to every clause here. Changing a contract
 > bumps its version, on purpose, with a History entry under `.architecture/history/`.
 > History store: `.architecture/history/`. Dates are UTC; today is 2026-10-11.
 
 `video-to-transcript` is a local command-line tool. It transcribes one media file or a
-directory of them with faster-whisper and writes two files beside each input: a `.json`
-of segment timestamps and text, and a `.md` of the text alone. A separate Claude skill,
-`transcript-cleanup`, is the optional second stage. `SPEC.md` is the behavioral contract
-(CLI, JSON schema, Markdown rule); this file is the structural one.
+directory of them with faster-whisper and writes one file beside each input: a `.vtt`
+(WebVTT) of segment timestamps and text. A separate Claude skill, `transcript-cleanup`,
+is the optional second stage. `SPEC.md` is the behavioral contract (CLI, WebVTT format);
+this file is the structural one.
 
 ## Parts
 
@@ -16,10 +16,12 @@ of segment timestamps and text, and a `.md` of the text alone. A separate Claude
   reads arguments and the only part that writes to stdout or stderr.
 - **transcribe** (`src/video_to_transcript/transcribe.py`) — turns a media path into a
   `Transcript` through faster-whisper. The only part that imports `faster_whisper`.
-- **output** (`src/video_to_transcript/output.py`) — owns the two output file formats and
-  their paths. Knows JSON and Markdown; knows nothing of faster-whisper.
+- **output** (`src/video_to_transcript/output.py`) — owns the WebVTT output format and its
+  path. Knows WebVTT; knows nothing of faster-whisper.
 - **transcript** (`src/video_to_transcript/transcript.py`) — the frozen data types
-  `Segment` and `Transcript`. Depends on no other part.
+  `Segment` and `Transcript`. `Transcript` carries `language`, `model`,
+  `duration_seconds`, and `segments`; only `segments` is read downstream, the rest are the
+  transcription's own properties. Depends on no other part.
 - **errors** (`src/video_to_transcript/errors.py`) — the one user-facing exception type
   `TranscriptError` and the `one_line` helper that flattens a cause to a single line.
 
@@ -39,22 +41,23 @@ of segment timestamps and text, and a `.md` of the text alone. A separate Claude
   `transcribe` never prints, so the display stays in `cli` (rule `only-cli-prints`).
   v1 → v2 (2026-10-11): the optional `progress` parameter was added.
 
-### cli → output · v1 · function
+### cli → output · v2 · function
 `cli` writes results only through:
-- `output_paths(media: Path) -> tuple[Path, Path]` — the `.json` and `.md` siblings.
-- `write_transcript(transcript: Transcript, media: Path) -> None` — writes the pair.
-- `is_done` reads existence through `output_paths`; no other part forms output names.
+- `output_path(media: Path) -> Path` — the `.vtt` sibling.
+- `write_transcript(transcript: Transcript, media: Path) -> None` — writes that one file.
+- `is_done` reads existence through `output_path`; no other part forms the output name.
+- v1 → v2 (2026-10-11): the output became a single `.vtt`, so `output_paths -> (.json,
+  .md)` became `output_path -> .vtt`.
 
 ### transcribe → transcript · v1 · function · and output → transcript · v1 · function
 Both parts use `Segment` and `Transcript` as plain frozen values. `transcript` imports
 neither, so the dependency arrows point one way (rule `one-way-dependencies`).
 
-### command-line interface · v1 · cli · contract: `SPEC.md` (binding)
+### command-line interface · v2 · cli · contract: `SPEC.md` (binding)
 The console script `video-to-transcript <path> [--language --model --force
---compute-type]`, its JSON schema, and the Markdown paragraph rule are defined in
-`SPEC.md`. That file is the contract; do not restate its field list or flag semantics
-here. `PARAGRAPH_GAP_SECONDS = 2.0` in `output.py` realizes SPEC's "more than two seconds"
-rule — a change to one is a change to both.
+--compute-type]` and its WebVTT output format are defined in `SPEC.md`. That file is the
+contract; do not restate its field list or flag semantics here.
+- v1 → v2 (2026-10-11): the output format became WebVTT, replacing the JSON+Markdown pair.
 
 ## Rules
 
@@ -90,10 +93,11 @@ rule — a change to one is a change to both.
 - **no-system-ffmpeg-check** *(error)* — never add a check for a system `ffmpeg` binary.
   PyAV bundles the ffmpeg libraries; such a check would reject a working machine.
   _Check: grep for an `ffmpeg` binary probe._
-- **atomic-output-pair** *(error)* — `write_transcript` writes the `.json` and `.md` as a
-  pair: refuse both symlinks up front, and on a failed `.md` write remove the fresh
-  `.json`, so a later run never skips a stale pair. _Check: reader judgment._
-  _History: 2026-10-non-atomic-pair-write._
+- **atomic-output-write** *(error)* — `write_transcript` writes the `.vtt` through a temp
+  sibling and an atomic `os.replace`, and refuses a symlinked output path first, so a failed
+  or interrupted write never leaves a truncated file that `is_done` would later skip as
+  complete. _Check: reader judgment._
+  _History: 2026-10-non-atomic-pair-write, 2026-10-json-to-vtt-output._
 - **no-escape-the-named-directory** *(error)* — discovery does not follow directory
   symlinks (`os.walk(followlinks=False)`), and `write_transcript` refuses to write through
   a symlinked output path, so the tool never reads or writes outside the directory the
@@ -113,7 +117,8 @@ mistaken for missing work:
 
 - **cleanup stays a skill, not tool code** *(scope, intentional)* — the second stage
   that corrects words and adds headings is the `transcript-cleanup` Claude skill
-  (`.claude/skills/transcript-cleanup/`), which reads the `.json`. It is delivered, and it
+  (`.claude/skills/transcript-cleanup/`), which reads the `.vtt` and writes `clip.clean.vtt`
+  and `clip.md`. It is delivered, and it
   lives outside the Python package on purpose: the tool produces a faithful transcript,
   and the judgment-heavy cleanup is a separate step. **Delta:** none to build; do not fold
   cleanup into the tool.

@@ -1,7 +1,7 @@
 [project]
 name = "video-to-transcript"
-version = "0.2.0"
-description = "Transcribe videos and audio to timestamped JSON and plain-text Markdown, locally with faster-whisper."
+version = "0.3.0"
+description = "Transcribe videos and audio to timestamped WebVTT transcripts, locally with faster-whisper."
 # Upper bound: the capped `av` below ships wheels only through CPython 3.13; on 3.14 uv
 # would build PyAV from source and need ffmpeg dev libraries, breaking "no system ffmpeg".
 requires-python = ">=3.10,<3.14"

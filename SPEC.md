@@ -1,9 +1,9 @@
 # video-to-transcript — specification
 
 A command-line tool that turns videos and audio recordings into transcripts. Point it at
-one media file or a directory of them; for each file it writes a `.json` file (text with
-timestamps) and a `.md` file (the text alone) next to the source. A separate Claude skill
-in this repo reads that output and produces a corrected, readable final transcript.
+one media file or a directory of them; for each file it writes a `.vtt` file (WebVTT: the
+spoken text with timestamps) next to the source. A separate Claude skill in this repo
+reads that output and produces a corrected, readable final transcript.
 
 This document is the contract for the implementation. An engineer can build the tool
 from this file without further questions.
@@ -15,7 +15,7 @@ In scope:
 - A CLI that accepts a single media file (video or audio) or a directory.
 - Transcription with [faster-whisper](https://github.com/SYSTRAN/faster-whisper),
   local, at a language the caller sets.
-- Two output files per input: segment-level JSON and plain-text Markdown.
+- One output file per input: a WebVTT transcript with segment-level timestamps.
 - Skipping inputs that already have output, with a flag to force redo.
 - An in-repo Claude skill, `transcript-cleanup`, that corrects a transcript and turns it
   into a readable Markdown document (punctuation and paragraphs restored, headings added
@@ -84,58 +84,44 @@ during a directory walk.
 
 ### Skip logic
 
-For an input `clip.mp4`, output is `clip.json` and `clip.md` in the same directory. If
-both already exist, the input is skipped and a line says so. `--force` transcribes it
-again and overwrites both. If only one of the two exists, the input is not skipped.
+For an input `clip.mp4`, output is `clip.vtt` in the same directory. If it already
+exists, the input is skipped and a line says so. `--force` transcribes it again and
+overwrites it.
 
 Output names come from the input's stem, so two inputs with the same stem in one
-directory (`clip.mp4` and `clip.wav`) would map to the same `clip.json` and `clip.md`.
-The tool detects this collision and fails with one line naming the two inputs, rather
-than overwrite one transcript with the other.
+directory (`clip.mp4` and `clip.wav`) would map to the same `clip.vtt`. The tool detects
+this collision and fails with one line naming the two inputs, rather than overwrite one
+transcript with the other.
 
 ## Output
 
-### JSON — `clip.json`
+### WebVTT — `clip.vtt`
 
-One object per input, UTF-8, two-space indented:
+One [WebVTT](https://www.w3.org/TR/webvtt1/) file per input, UTF-8. It starts with the
+`WEBVTT` header line, then one cue per transcription segment, each a timestamp range and
+the segment's text:
 
-```json
-{
-  "source": "clip.mp4",
-  "language": "en",
-  "model": "small",
-  "duration_seconds": 372.5,
-  "generated_at": "2026-10-10T22:30:00Z",
-  "tool_version": "0.1.0",
-  "segments": [
-    { "start": 0.0, "end": 4.8, "text": "The first thing spoken." },
-    { "start": 4.8, "end": 9.1, "text": "The next thing spoken." }
-  ]
-}
+```
+WEBVTT
+
+00:00:01.752 --> 00:00:06.892
+Well, this is going to be challenging, but we'll see how it goes.
+
+00:00:06.892 --> 00:00:11.372
+Okay. So we're at week three, and this is the last week of the top part.
 ```
 
-- `source`: the input file's filename, no directory.
-- `language`, `model`: the values used, so the output records how it was made.
-- `duration_seconds`: audio length faster-whisper reports, rounded to one decimal.
-- `generated_at`: UTC, ISO 8601.
-- `tool_version`: this tool's version. The version lives only in `pyproject.toml`;
-  `video_to_transcript.__version__` and this field both read it through
-  `importlib.metadata.version("video-to-transcript")`, so there is one copy.
-- `segments`: faster-whisper's segments in order. `start` and `end` are seconds from the
-  start of the audio, written as faster-whisper reports them, not rounded. `text` is
-  trimmed of leading and trailing spaces, and a segment left empty by that trim is
-  dropped.
+- The header is the literal line `WEBVTT`, then a blank line before the first cue.
+- One cue per segment, in order. The timing line is `HH:MM:SS.mmm --> HH:MM:SS.mmm`: the
+  segment's `start` and `end` in hours, minutes, seconds, and milliseconds, taken from
+  faster-whisper and rounded to the millisecond.
+- The cue text is the segment's text on one line, trimmed of leading and trailing spaces;
+  a segment left empty by that trim is dropped and produces no cue.
+- Cues are separated by one blank line, and the file ends with one newline.
+- A transcript with no speech is the `WEBVTT` header alone — a valid, empty cue list.
 
-### Markdown — `clip.md`
-
-The spoken text, nothing else, UTF-8: no timestamps, no heading, no metadata. Segment
-texts are joined into paragraphs. A new paragraph (one blank line) starts when the gap
-between one segment's `end` and the next segment's `start` is more than two seconds;
-otherwise the next segment's text is appended to the current paragraph with a single
-space. The file ends with one newline, except a transcript with no speech, which is an
-empty file.
-
-This file is the raw draft. The `transcript-cleanup` skill produces the readable final
+The file records only the spoken text and its timestamps, no metadata about how it was
+made. It is the raw draft; the `transcript-cleanup` skill produces the readable final
 version.
 
 ## Behavior and failure
@@ -197,10 +183,10 @@ video-to-transcript/
 │       ├── cli.py            # arguments, media discovery, per-file orchestration, messages
 │       ├── transcribe.py     # faster-whisper call → Transcript
 │       ├── transcript.py     # the Segment and Transcript data shapes
-│       ├── output.py         # write the JSON and the Markdown
+│       ├── output.py         # write the WebVTT transcript
 │       └── errors.py         # TranscriptError, the one user-facing failure type
 └── tests/
-    ├── test_output.py        # paragraph-break rule and JSON shape
+    ├── test_output.py        # WebVTT rendering and the output file
     ├── test_discovery.py     # media discovery, stem collisions, skip logic
     ├── test_transcribe.py    # segment cleaning (trim and drop empty)
     └── test_cli.py           # CLI orchestration: transcribe, skip, force, errors
@@ -209,7 +195,7 @@ video-to-transcript/
 Keep the layers separate:
 
 - `transcribe.py` knows faster-whisper and nothing about files.
-- `output.py` knows the file formats, the output names, and nothing about faster-whisper.
+- `output.py` knows the WebVTT format, the output name, and nothing about faster-whisper.
 - `transcript.py` holds the `Segment` and `Transcript` shapes; `transcribe.py` and
   `output.py` both depend on it.
 - `cli.py` joins them and owns every message the user sees.
@@ -226,10 +212,10 @@ Media files are untrusted input. Two rules follow:
 ## The cleanup skill
 
 `.claude/skills/transcript-cleanup/SKILL.md` defines a Claude skill that reads an input's
-`.json` (and `.md` if present) and writes `clip.clean.md`: the transcript with misheard
-words corrected from context; punctuation, paragraphs, and line breaks restored; topic
-headings added; and filler removed, while keeping what the speaker actually said. A coding
-agent that can delegate may clean many files in parallel with smaller models to save
-time and cost, but need not. The skill is the second step and is optional — the tool
-above produces usable output on its own. The skill's own file is its contract; this
-section only places it in the pipeline.
+`.vtt` and writes two files: `clip.clean.vtt`, the same cues with the text corrected, and
+`clip.md`, a readable document — misheard words corrected from context; punctuation,
+paragraphs, and line breaks restored; topic headings added; and filler removed, while
+keeping what the speaker actually said. A coding agent that can delegate may clean many
+files in parallel with smaller models to save time and cost, but need not. The skill is
+the second step and is optional — the tool above produces usable output on its own. The
+skill's own file is its contract; this section only places it in the pipeline.

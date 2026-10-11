@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .errors import TranscriptError, one_line
-from .output import output_paths, write_transcript
+from .output import output_path, write_transcript
 from .transcribe import ProgressCallback, Transcriber, supported_languages
 
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"})
@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="video-to-transcript",
-        description="Transcribe videos and audio to timestamped JSON and plain-text Markdown.",
+        description="Transcribe videos and audio to a timestamped WebVTT transcript.",
     )
     parser.add_argument(
         "path", type=Path, help="A media file, or a directory searched recursively."
@@ -183,7 +183,7 @@ def find_media(path: Path) -> list[Path]:
 
 def first_stem_collision(paths: list[Path]) -> tuple[Path, Path] | None:
     """The first pair of inputs in one directory that share a stem, so would write the
-    same `.json` and `.md`; None when every output name is unique."""
+    same `.vtt`; None when every output name is unique."""
     seen: dict[tuple[Path, str], Path] = {}
     for path in paths:
         key = (path.parent, path.stem)
@@ -194,6 +194,5 @@ def first_stem_collision(paths: list[Path]) -> tuple[Path, Path] | None:
 
 
 def is_done(media: Path) -> bool:
-    """True when both output files already exist, so the input is skipped unless --force."""
-    json_path, md_path = output_paths(media)
-    return json_path.exists() and md_path.exists()
+    """True when the output file already exists, so the input is skipped unless --force."""
+    return output_path(media).exists()

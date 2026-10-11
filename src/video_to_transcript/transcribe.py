@@ -89,9 +89,10 @@ def _clean_segments(
     progress: ProgressCallback | None = None,
 ) -> tuple[Segment, ...]:
     """Trim each segment's text, drop the empty ones, and keep order; faster-whisper can
-    emit a blank or whitespace-only segment that carries no words and would only add a
-    double space to the Markdown. Report progress by audio position after every segment,
-    empty ones included, so a long file shows a moving bar instead of a silent wait."""
+    emit a blank or whitespace-only segment that carries no words and would otherwise
+    become an empty cue in the WebVTT. Report progress by audio position after every
+    segment, empty ones included, so a long file shows a moving bar instead of a silent
+    wait."""
     cleaned: list[Segment] = []
     for raw in raw_segments:
         text = raw.text.strip()

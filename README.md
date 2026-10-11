@@ -1,10 +1,10 @@
 # video-to-transcript
 
 Turn a video or audio recording into a transcript, on your own machine. Point the tool at
-one file or a whole folder; for each recording it writes two files next to the original:
+one file or a whole folder; for each recording it writes a transcript next to the original:
 
-- **`clip.json`** — every spoken segment with its start and end time, plus the text.
-- **`clip.md`** — just the text, in paragraphs, ready to read or edit.
+- **`clip.vtt`** — a WebVTT transcript: every spoken segment with its start and end time
+  and the text.
 
 Transcription runs locally with [faster-whisper](https://github.com/SYSTRAN/faster-whisper).
 Nothing is uploaded to a cloud service. The first run downloads a speech model (a few
@@ -70,8 +70,8 @@ uv run video-to-transcript ~/recordings --force
 | `--model` | `small` | Which model to use: `tiny`, `base`, `small`, `medium`, `large-v3`. Bigger = more accurate and slower. |
 | `--force` | off | Transcribe again even if output already exists. |
 
-A file that already has both its `.json` and `.md` is skipped, so you can safely re-run on
-a folder and only new recordings are processed.
+A file that already has its `.vtt` is skipped, so you can safely re-run on a folder and
+only new recordings are processed.
 
 **Supported files** — video: `.mp4 .mov .mkv .avi .webm .m4v`; audio: `.mp3 .m4a .wav
 .flac .aac .ogg .opus .wma`. A single file you name directly is transcribed whatever its
@@ -79,10 +79,10 @@ extension.
 
 ## Clean it up (optional second step)
 
-The `.md` is a faithful but raw transcript. This repo also includes a Claude skill,
-**`transcript-cleanup`**, that reads a transcript and produces a polished version: misheard
-words fixed from context, punctuation and paragraphs restored, and headings added. It
-writes `clip.clean.md`. See `.claude/skills/transcript-cleanup/`.
+The `.vtt` is a faithful but raw transcript. This repo also includes a Claude skill,
+**`transcript-cleanup`**, that reads it and produces a polished version: misheard words
+fixed from context, punctuation and paragraphs restored, and headings added. It writes a
+cleaned `clip.clean.vtt` and a readable `clip.md`. See `.claude/skills/transcript-cleanup/`.
 
 ## Troubleshooting
 
@@ -97,5 +97,5 @@ writes `clip.clean.md`. See `.claude/skills/transcript-cleanup/`.
 
 ## More detail
 
-`SPEC.md` is the full specification — every flag, the exact JSON shape, and the rules the
-tool follows. `uv run pytest` runs the test suite.
+`SPEC.md` is the full specification — every flag, the exact WebVTT format, and the rules
+the tool follows. `uv run pytest` runs the test suite.
