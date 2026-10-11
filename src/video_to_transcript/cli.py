@@ -4,17 +4,25 @@ and print one line per file. The only module that prints to the user."""
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from .errors import TranscriptError, one_line
 from .output import output_paths, write_transcript
-from .transcribe import Transcriber, supported_languages
+from .transcribe import ProgressCallback, Transcriber, supported_languages
 
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"})
 AUDIO_EXTENSIONS = frozenset({".mp3", ".m4a", ".wav", ".flac", ".aac", ".ogg", ".opus", ".wma"})
 MEDIA_EXTENSIONS = VIDEO_EXTENSIONS | AUDIO_EXTENSIONS
+
+# The progress bar's layout, used only when the audio duration is known: a percentage, the
+# bar, the audio position, and elapsed/remaining time. Its {total}/{percentage} fields need
+# a real number, so a file that reports no usable duration falls back to tqdm's default.
+_BAR_FORMAT = "  {percentage:3.0f}%|{bar}| {n:.0f}/{total:.0f}s audio [{elapsed}<{remaining}]"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -82,9 +90,17 @@ def _run(args: argparse.Namespace) -> None:
                 print(f"{item}: skipped (already transcribed)", flush=True)
                 continue
             if transcriber is None:
+                print(
+                    f"loading the '{args.model}' model "
+                    "(the first run downloads it, then it is cached)...",
+                    flush=True,
+                )
                 transcriber = Transcriber(args.model, args.compute_type)
             print(f"{item}: transcribing", flush=True)
-            transcript = transcriber.transcribe(item, language=args.language)
+            with _transcription_progress() as report:
+                transcript = transcriber.transcribe(
+                    item, language=args.language, progress=report
+                )
             write_transcript(transcript, item)
             count = len(transcript.segments)
             print(f"{item}: done ({count} segment{'s' if count != 1 else ''})", flush=True)
@@ -99,6 +115,44 @@ def _run(args: argparse.Namespace) -> None:
 
     if failures:
         raise TranscriptError(f"{failures} file(s) could not be transcribed; see above.")
+
+
+@contextmanager
+def _transcription_progress() -> Iterator[ProgressCallback | None]:
+    """A progress callback that drives a tqdm bar on a terminal, or None when output is
+    redirected, so a bar never appears in captured output or the transcript files. The bar
+    is created on the first progress call, so a file that yields no segments draws none."""
+    if not sys.stderr.isatty():
+        yield None
+        return
+    from tqdm import tqdm
+
+    bar: tqdm | None = None
+    reported = 0.0
+
+    def report(done: float, total: float) -> None:
+        nonlocal bar, reported
+        # A file may report no usable duration (0, negative, or non-finite). Without a real
+        # total the bar shows position without a percentage, never the _BAR_FORMAT fields
+        # that would then crash on a None total.
+        known = total if total > 0 and math.isfinite(total) else None
+        if bar is None:
+            bar = tqdm(
+                total=known,
+                unit="s",
+                bar_format=_BAR_FORMAT if known else None,
+                leave=False,
+            )
+        if known:
+            done = min(done, known)  # a final segment can end just past the reported length
+        bar.update(done - reported)
+        reported = done
+
+    try:
+        yield report
+    finally:
+        if bar is not None:
+            bar.close()
 
 
 def _validate_language(language: str) -> None:

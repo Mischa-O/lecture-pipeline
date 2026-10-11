@@ -78,6 +78,10 @@ The tool writes output next to each file: `clip.mp4` → `clip.json` + `clip.md`
 that already has both output files is skipped unless `--force` is given; a file missing
 either one is re-processed. See `SPEC.md` for every flag and the output format.
 
+On a terminal, a progress bar advances by audio position while a file transcribes; when
+output is piped or redirected, no bar is drawn. Before the first file, a one-line notice
+says the model is loading and the first run downloads it.
+
 ## The cleanup step
 
 After transcription, correct a transcript by invoking the `transcript-cleanup` skill on a

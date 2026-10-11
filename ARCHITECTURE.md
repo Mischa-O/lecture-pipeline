@@ -1,4 +1,4 @@
-# Architecture Contract — v1
+# Architecture Contract — v2
 > Binding. The enforce skill holds the code to every clause here. Changing a contract
 > bumps its version, on purpose, with a History entry under `.architecture/history/`.
 > History store: `.architecture/history/`. Dates are UTC; today is 2026-10-11.
@@ -25,7 +25,7 @@ of segment timestamps and text, and a `.md` of the text alone. A separate Claude
 
 ## Interfaces
 
-### cli → transcribe · v1 · function
+### cli → transcribe · v2 · function
 `cli` reaches faster-whisper only through:
 - `supported_languages() -> frozenset[str]` — the codes to validate `--language` against,
   before any model load. Raises `TranscriptError` if faster-whisper is missing or its
@@ -33,7 +33,11 @@ of segment timestamps and text, and a `.md` of the text alone. A separate Claude
 - `Transcriber(model_name: str, compute_type: str)` — loads one model. Raises
   `TranscriptError` on a load failure, naming both a bad model name and an offline
   first-run download as possible causes.
-- `Transcriber.transcribe(path: Path, language: str) -> Transcript` — one file.
+- `Transcriber.transcribe(path: Path, language: str, progress: ProgressCallback | None =
+  None) -> Transcript` — one file. `ProgressCallback = Callable[[float, float], None]` is
+  invoked after each decoded segment with `(seconds decoded, total audio seconds)`;
+  `transcribe` never prints, so the display stays in `cli` (rule `only-cli-prints`).
+  v1 → v2 (2026-10-11): the optional `progress` parameter was added.
 
 ### cli → output · v1 · function
 `cli` writes results only through:
@@ -62,8 +66,21 @@ rule — a change to one is a change to both.
   contain it. _Check: grep `faster_whisper`/`import av` outside `transcribe.py`._
   _History: 2026-10-transcript-source-leak._
 - **only-cli-prints** *(error)* — only `cli` writes to stdout or stderr; every other part
-  signals a user-facing failure by raising `TranscriptError`, which `cli` alone prints.
-  _Check: grep `print(`/`sys.stdout`/`sys.stderr` outside `cli.py`._
+  signals a user-facing failure by raising `TranscriptError`, which `cli` alone prints,
+  and reports progress through the `ProgressCallback` `cli` supplies, never by printing.
+  _Check: grep `print(`/`sys.stdout`/`sys.stderr`/`tqdm` outside `cli.py`._
+- **progress-only-when-interactive** *(warn)* — the transcription progress bar (tqdm) is
+  written to stderr only when stderr is a terminal (`sys.stderr.isatty()`); a redirected
+  or piped run writes no bar, so progress never appears in captured output or a transcript
+  file. The per-file `transcribing`/`done` lines print either way. _Check: reader judgment
+  of `_transcription_progress`._ _History: 2026-10-progress-reporting._
+- **progress-degrades-never-crashes** *(error)* — the progress/display path degrades on a
+  bad value; it never crashes. When the audio duration is unusable (0, negative, or
+  non-finite), the bar drops to tqdm's default indeterminate form instead of a custom
+  `bar_format` that would format a `None` total. A failure while displaying progress is
+  never routed through the per-file media-failure `except` in `_run`, which would misreport
+  a good transcription as a failed file and leak the internal message. _Check: reader
+  judgment of `_transcription_progress`._ _History: 2026-10-progress-bar-none-total-crash._
 - **error-before-use** *(error)* — before the tool uses a prerequisite (the faster-whisper
   install, the input path), it asserts it is present and fails with one plain line naming
   what is missing and the fix — never a raw traceback. _Check: reader judgment._

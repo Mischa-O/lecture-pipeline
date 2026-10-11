@@ -7,7 +7,7 @@ traceback.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from .errors import TranscriptError, one_line
@@ -15,6 +15,11 @@ from .transcript import Segment, Transcript
 
 _INSTALL_HINT = "faster-whisper is not installed. Run: uv sync"
 _EXAMPLE_MODELS = "tiny, base, small, medium, large-v3"
+
+# Reports decoding progress: called after each segment with (seconds decoded so far,
+# total audio seconds). The CLI supplies one that drives a progress bar; this module never
+# prints, so the display stays in the one part that owns user output.
+ProgressCallback = Callable[[float, float], None]
 
 
 def supported_languages() -> frozenset[str]:
@@ -63,23 +68,35 @@ class Transcriber:
                 "machine is online if this is its first run."
             ) from error
 
-    def transcribe(self, path: Path, language: str) -> Transcript:
+    def transcribe(
+        self, path: Path, language: str, progress: ProgressCallback | None = None
+    ) -> Transcript:
+        # faster-whisper transcribes lazily: it returns a generator and reports the audio
+        # duration up front, so draining the generator is where the work and the time go.
         segments_iter, info = self._model.transcribe(str(path), language=language)
+        segments = _clean_segments(segments_iter, info.duration, progress)
         return Transcript(
             language=language,
             model=self.model_name,
             duration_seconds=info.duration,
-            segments=_clean_segments(segments_iter),
+            segments=segments,
         )
 
 
-def _clean_segments(raw_segments: Iterable[object]) -> tuple[Segment, ...]:
-    """Trim each segment's text and drop the empty ones, keeping order. faster-whisper
-    can emit a blank or whitespace-only segment; it carries no words and would only add a
-    double space to the Markdown."""
+def _clean_segments(
+    raw_segments: Iterable[object],
+    total_seconds: float,
+    progress: ProgressCallback | None = None,
+) -> tuple[Segment, ...]:
+    """Trim each segment's text, drop the empty ones, and keep order; faster-whisper can
+    emit a blank or whitespace-only segment that carries no words and would only add a
+    double space to the Markdown. Report progress by audio position after every segment,
+    empty ones included, so a long file shows a moving bar instead of a silent wait."""
     cleaned: list[Segment] = []
     for raw in raw_segments:
         text = raw.text.strip()
         if text:
             cleaned.append(Segment(start=raw.start, end=raw.end, text=text))
+        if progress is not None:
+            progress(raw.end, total_seconds)
     return tuple(cleaned)

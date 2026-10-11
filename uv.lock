@@ -751,11 +751,12 @@ wheels = [
 
 [[package]]
 name = "video-to-transcript"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "av" },
     { name = "faster-whisper" },
+    { name = "tqdm" },
 ]
 
 [package.dev-dependencies]
@@ -767,6 +768,7 @@ dev = [
 requires-dist = [
     { name = "av", specifier = ">=11,<14.3" },
     { name = "faster-whisper", specifier = ">=1.0,<2" },
+    { name = "tqdm", specifier = ">=4" },
 ]
 
 [package.metadata.requires-dev]

@@ -44,6 +44,7 @@ later corrects.
 - The `faster-whisper` package. Installing it pulls in CTranslate2 and PyAV. PyAV is
   capped (see the note in `pyproject.toml`): faster-whisper calls a PyAV argument that a
   later PyAV removed.
+- `tqdm`, which draws the transcription progress bar.
 
 A separate system `ffmpeg` binary is **not** required. faster-whisper decodes audio
 through PyAV, whose pip wheel bundles the ffmpeg libraries; PyAV reads the audio track
@@ -144,6 +145,18 @@ segments)` when it finishes, or `skipped` when the output already exists. It pro
 directory in sorted path order, so runs are repeatable. A file it cannot transcribe (a
 corrupt or unsupported file) prints a `failed` line and the run moves on to the next one;
 the command exits non-zero if any file failed.
+
+Before the first file is transcribed, the tool prints one line that it is loading the
+model and that the first run downloads it — so the wait during a first-run download is
+explained rather than silent. The line prints only when a file needs the model,
+not on an all-skipped run.
+
+While a file is transcribing, the tool shows a progress bar that advances by audio
+position (the latest segment's `end` over the reported duration), so a long file has a
+moving indicator instead of a silent wait. The bar is drawn with `tqdm` on standard error,
+and **only when standard error is a terminal**: when output is redirected or piped, no bar
+is written, so it never appears in captured output or the transcript files. The per-file
+`transcribing`/`done` lines print in both cases.
 
 It checks its prerequisites before using them and fails with one plain line naming what
 is wrong and the single action that fixes it — never a raw traceback:

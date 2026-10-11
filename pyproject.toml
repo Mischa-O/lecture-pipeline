@@ -1,6 +1,6 @@
 [project]
 name = "video-to-transcript"
-version = "0.1.0"
+version = "0.2.0"
 description = "Transcribe videos and audio to timestamped JSON and plain-text Markdown, locally with faster-whisper."
 # Upper bound: the capped `av` below ships wheels only through CPython 3.13; on 3.14 uv
 # would build PyAV from source and need ffmpeg dev libraries, breaking "no system ffmpeg".
@@ -11,7 +11,8 @@ requires-python = ">=3.10,<3.14"
 # See https://github.com/SYSTRAN/faster-whisper/issues.
 # faster-whisper is capped below the next major because the language check reads its
 # private _LANGUAGE_CODES, which a major version may move (uv.lock pins the exact build).
-dependencies = ["faster-whisper>=1.0,<2", "av>=11,<14.3"]
+# tqdm draws the transcription progress bar (on stderr, only when it is a terminal).
+dependencies = ["faster-whisper>=1.0,<2", "av>=11,<14.3", "tqdm>=4"]
 
 [project.scripts]
 video-to-transcript = "video_to_transcript.cli:main"
