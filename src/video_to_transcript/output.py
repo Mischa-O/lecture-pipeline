@@ -1,15 +1,16 @@
-"""Write a transcript to its WebVTT file, and own its name. Knows the WebVTT format and
-the output path, not faster-whisper.
+"""The file side of the tool: the WebVTT format (read and write) and every output name
+beside a media file. It knows nothing about faster-whisper.
 
 The cue syntax (the `WEBVTT` header, the `-->` timing line, and the `HH:MM:SS.mmm`
 timestamps) follows the W3C WebVTT specification: https://www.w3.org/TR/webvtt1/."""
 
 from __future__ import annotations
 
+import math
 import os
 from pathlib import Path
 
-from .transcript import Segment, Transcript
+from .transcript import Heading, Segment, Transcript, VttDocument
 
 
 def output_path(media: Path) -> Path:
@@ -22,15 +23,49 @@ def output_path(media: Path) -> Path:
         raise ValueError(f"cannot form an output name from '{media.name}'") from error
 
 
+def clean_vtt_path(media: Path) -> Path:
+    """The `<stem>.clean.vtt` sibling — the cleanup skill's corrected transcript."""
+    return _sibling(media, ".clean.vtt")
+
+
+def viewer_path(media: Path) -> Path:
+    """The `<stem>.html` sibling — the per-video viewer page."""
+    return _sibling(media, ".html")
+
+
+def transcript_source(media: Path) -> Path | None:
+    """The transcript to build a viewer from: the corrected `<stem>.clean.vtt` when it
+    exists, else the raw `<stem>.vtt`, else None when neither has been produced yet. The
+    corrected one wins so the viewer shows the cleaned text and its headings when they
+    exist, and falls back to the raw draft when cleanup has not run."""
+    clean = clean_vtt_path(media)
+    if clean.exists():
+        return clean
+    raw = output_path(media)
+    return raw if raw.exists() else None
+
+
+def _sibling(media: Path, suffix: str) -> Path:
+    """`media` with its final suffix replaced by `suffix` (which includes its leading dot,
+    and may itself contain a dot, as in `.clean.vtt`). Raises ValueError for a name with no
+    stem, the same defensive guard as `output_path`."""
+    if not media.stem or media.name in (".", ".."):
+        raise ValueError(f"cannot form an output name from '{media.name}'")
+    return media.with_name(media.stem + suffix)
+
+
 def write_transcript(transcript: Transcript, media: Path) -> None:
-    """Write `<stem>.vtt` next to the media file. Refuses a symlinked output path, so the
-    write never lands outside the directory the caller named even if a file of the output's
-    name was planted there as a symlink, and writes through a temp file and an atomic rename
-    so a failed or interrupted write never leaves a truncated `.vtt` that a later run would
-    skip as already transcribed."""
-    path = output_path(media)
-    _refuse_symlink(path)
-    _write_atomically(path, render_vtt(transcript.segments))
+    """Write `<stem>.vtt` next to the media file, atomically and refusing a symlinked path
+    (see `write_text_atomically`), so a failed or interrupted write never leaves a truncated
+    `.vtt` that a later run would skip as already transcribed."""
+    write_text_atomically(output_path(media), render_vtt(transcript.segments))
+
+
+def write_viewer(html: str, path: Path) -> None:
+    """Write a viewer page to `path`, atomically and refusing a symlinked path. Atomic for
+    the same reason as the transcript: the viewer builder skips a file whose `.html` already
+    exists, so a truncated page left by a crash must never be mistaken for a finished one."""
+    write_text_atomically(path, html)
 
 
 def _refuse_symlink(path: Path) -> None:
@@ -39,10 +74,12 @@ def _refuse_symlink(path: Path) -> None:
         raise ValueError(f"refusing to write through the symlink {path}")
 
 
-def _write_atomically(path: Path, text: str) -> None:
-    """Write `text` to `path` through a temp sibling and an atomic `os.replace`, so the
-    output file either appears complete or not at all. The temp is a dotfile, which the
-    directory walk skips, and is removed if the write fails."""
+def write_text_atomically(path: Path, text: str) -> None:
+    """Write `text` to `path` through a temp sibling and an atomic `os.replace`, so the file
+    either appears complete or not at all. Refuses a symlinked destination or temp first, so
+    the write never follows a planted link out of the directory. The temp is a dotfile,
+    which the directory walk skips, and is removed if the write fails."""
+    _refuse_symlink(path)
     tmp = path.with_name(f".{path.name}.tmp")
     _refuse_symlink(tmp)
     try:
@@ -80,3 +117,104 @@ def _format_timestamp(seconds: float) -> str:
     minutes, milliseconds = divmod(milliseconds, 60_000)
     whole_seconds, milliseconds = divmod(milliseconds, 1000)
     return f"{hours:02d}:{minutes:02d}:{whole_seconds:02d}.{milliseconds:03d}"
+
+
+def read_vtt(path: Path) -> VttDocument:
+    """Parse a WebVTT file into the cues, section headings, and optional title the viewer
+    needs. Reads this tool's own output and the subset of WebVTT a hand-made or cleaned file
+    uses: a `WEBVTT` header, cues (an optional identifier line, a `-->` timing line, then
+    text lines), and `NOTE` comments. Two `NOTE` forms the cleanup skill writes are read as
+    structure: `NOTE title: <text>` sets the document title, and `NOTE heading: <text>`
+    titles the section starting at the next cue. Every other block is ignored, as a player
+    ignores it. A block with a `-->` line is a cue even when a `NOTE` marker shares it (a
+    missing blank line), so a heading right above a cue never swallows it; a block whose
+    timing line will not parse is skipped, so one malformed cue never loses the rest. Refuses
+    a symlinked source, so reading never follows a planted link outside the named directory."""
+    _refuse_symlink(path)
+    cues: list[Segment] = []
+    headings: list[Heading] = []
+    title: str | None = None
+    pending_heading: str | None = None
+
+    def absorb_note(line: str) -> None:
+        nonlocal title, pending_heading
+        label, _, value = line[len("NOTE"):].partition(":")
+        if label.strip().lower() == "title":
+            title = value.strip() or title
+        elif label.strip().lower() == "heading":
+            pending_heading = value.strip() or None
+
+    for block in _blocks(path.read_text(encoding="utf-8").lstrip("﻿")):
+        timing = next((line for line in block if "-->" in line), None)
+        if timing is None:
+            # No cue in this block: a WEBVTT header, STYLE, REGION, or NOTE. Only a NOTE
+            # (its keyword a whole token, not a prefix like NOTEBOOK) carries our markers.
+            if _is_note(block[0]):
+                absorb_note(" ".join(block))
+            continue
+        before = block[: block.index(timing)]
+        for line in before:  # a NOTE marker sharing the cue's block (no blank line between)
+            if _is_note(line):
+                absorb_note(line)
+        try:
+            start, end = _parse_timing(timing)
+        except ValueError:
+            continue  # a malformed timing line: skip this cue, keep the rest
+        text = " ".join(" ".join(block[block.index(timing) + 1:]).split())
+        if not text:
+            continue
+        if pending_heading is not None:
+            headings.append(Heading(start=start, text=pending_heading))
+            pending_heading = None
+        cues.append(Segment(start=start, end=end, text=text))
+
+    return VttDocument(cues=tuple(cues), headings=tuple(headings), title=title)
+
+
+def _is_note(line: str) -> bool:
+    """True when the line is a WebVTT `NOTE` block header — the keyword as a whole token,
+    not merely a prefix (`NOTEBOOK` is a cue identifier, not a comment)."""
+    return line == "NOTE" or line.startswith(("NOTE ", "NOTE\t"))
+
+
+def _blocks(text: str) -> list[list[str]]:
+    """The file split into blocks: runs of non-blank lines separated by blank lines, with
+    each block's lines kept in order. Blank runs of any length separate blocks."""
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    for line in text.splitlines():
+        if line.strip():
+            current.append(line)
+        elif current:
+            blocks.append(current)
+            current = []
+    if current:
+        blocks.append(current)
+    return blocks
+
+
+def _parse_timing(line: str) -> tuple[float, float]:
+    """The start and end seconds from a `start --> end [settings]` timing line. Cue settings
+    after the end time (a position or alignment) are ignored. Raises ValueError if either
+    side is not a timestamp."""
+    left, _, right = line.partition("-->")
+    right_tokens = right.split()  # the end timestamp, then any cue settings
+    return _parse_timestamp(left.strip()), _parse_timestamp(right_tokens[0] if right_tokens else "")
+
+
+def _parse_timestamp(stamp: str) -> float:
+    """Seconds from a WebVTT timestamp, `HH:MM:SS.mmm` or the `MM:SS.mmm` short form the
+    spec also allows. Raises ValueError on anything else, including a non-finite value
+    (`inf`/`nan`), which `float()` would otherwise accept and which would later serialize to
+    JSON a browser cannot parse."""
+    parts = stamp.split(":")
+    if len(parts) == 3:
+        hours, minutes, seconds = parts
+    elif len(parts) == 2:
+        hours, minutes, seconds = "0", parts[0], parts[1]
+    else:
+        raise ValueError(f"not a WebVTT timestamp: {stamp!r}")
+    value = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    if not math.isfinite(value):
+        raise ValueError(f"not a finite WebVTT timestamp: {stamp!r}")
+    return value

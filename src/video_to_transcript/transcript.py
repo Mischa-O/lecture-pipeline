@@ -22,3 +22,23 @@ class Transcript:
     model: str
     duration_seconds: float
     segments: tuple[Segment, ...]
+
+
+@dataclass(frozen=True)
+class Heading:
+    """A section title the cleanup skill placed at a point in time, so the viewer can show
+    it above the cue that starts the section. `start` is that cue's start in seconds."""
+
+    start: float
+    text: str
+
+
+@dataclass(frozen=True)
+class VttDocument:
+    """A parsed WebVTT file as the viewer reads it: the cues in order, the section headings
+    the cleanup skill left in `NOTE` blocks, and an optional document title from a
+    `NOTE title:` block. A raw (uncleaned) transcript simply has no headings and no title."""
+
+    cues: tuple[Segment, ...]
+    headings: tuple[Heading, ...]
+    title: str | None

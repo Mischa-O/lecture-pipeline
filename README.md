@@ -77,12 +77,28 @@ only new recordings are processed.
 .flac .aac .ogg .opus .wma`. A single file you name directly is transcribed whatever its
 extension.
 
-## Clean it up (optional second step)
+## Clean it up and build a viewer
 
-The `.vtt` is a faithful but raw transcript. This repo also includes a Claude skill,
-**`transcript-cleanup`**, that reads it and produces a polished version: misheard words
-fixed from context, punctuation and paragraphs restored, and headings added. It writes a
-cleaned `clip.clean.vtt` and a readable `clip.md`. See `.claude/skills/transcript-cleanup/`.
+The `.vtt` is a faithful but raw transcript. This repo includes a Claude skill,
+**`transcript-pipeline`**, that runs the remaining steps for a recording. It works out which
+stage each file is at and does what is left: it transcribes a file that has none (asking
+first whether to install the model here or give you the command for your own machine),
+corrects the transcript (misheard words fixed from context, punctuation and paragraphs
+restored, headings added — written to `clip.clean.vtt` and a readable `clip.md`), and
+builds the viewer. Drop recordings into the `workspace/` folder and ask it to process them.
+
+The viewer is also a command you can run directly:
+
+```bash
+uv run transcript-viewer talk.mp4               # one recording → talk.html
+uv run transcript-viewer ~/recordings/mycourse  # a folder → a page each + a searchable index.html
+```
+
+Each `clip.html` is a single self-contained file: a video player beside the transcript,
+with a line-by-line and a full-text view, search, and click-any-line-to-jump. It opens
+straight from disk on macOS, Windows, or Linux, and keeps working when you move the video
+and its `.html` together to another folder. A folder also gets an `index.html` that
+searches across every recording in it.
 
 ## Troubleshooting
 

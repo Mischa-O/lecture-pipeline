@@ -4,13 +4,20 @@ Guidance for Claude Code working in this repository.
 
 ## What this repo is
 
-`video-to-transcript` turns videos and audio recordings into transcripts. The
-command-line tool transcribes each media file locally with faster-whisper and writes one
-file beside it: a `.vtt` (WebVTT) with segment timestamps and text. A Claude skill in this
-repo, `transcript-cleanup`, then corrects the transcript, restores its punctuation and
-paragraphs, and adds headings. It writes a cleaned `.clean.vtt` and a readable final `.md`.
+`video-to-transcript` turns videos and audio recordings into transcripts and an
+interactive viewer. Two command-line tools and one Claude skill form a pipeline:
 
-`SPEC.md` is the full contract for the tool. Read it before changing behavior.
+- `video-to-transcript` transcribes each media file locally with faster-whisper and writes
+  a `.vtt` (WebVTT) beside it, with segment timestamps and text.
+- The `transcript-pipeline` skill drives the whole flow and does the cleaning: it corrects
+  the transcript, restores punctuation, paragraphs, and headings, and writes a cleaned
+  `.clean.vtt` and a readable `.md`.
+- `transcript-viewer` builds a self-contained `.html` viewer (player plus transcript) for
+  each recording and one searchable `index.html` overview per folder.
+
+Recordings are processed under `workspace/` (git-ignored, kept by `workspace/.gitkeep`).
+
+`SPEC.md` is the full contract for both tools. Read it before changing behavior.
 
 ## Commits
 
@@ -81,13 +88,28 @@ On a terminal, a progress bar advances by audio position while a file transcribe
 output is piped or redirected, no bar is drawn. Before the first file, a one-line notice
 says the model is loading and the first run downloads it.
 
-## The cleanup step
+## Building the viewer
 
-After transcription, correct a transcript by invoking the `transcript-cleanup` skill on a
-file's output. It reads the `.vtt` and writes `clip.clean.vtt` (the same cues, text
-corrected) and a readable `clip.md` — misheard words fixed from context, punctuation and
-paragraphs restored, and headings added. The skill's instructions live in
-`.claude/skills/transcript-cleanup/SKILL.md`.
+```
+uv run transcript-viewer /path/to/media            # one file → clip.html
+uv run transcript-viewer workspace/mycourse         # a folder → each clip.html + index.html
+uv run transcript-viewer workspace/mycourse --force # rebuild existing pages
+```
+
+For a folder it writes `clip.html` next to each recording and one `index.html` overview
+that searches across the folder. It reads `clip.clean.vtt` when present and falls back to
+the raw `clip.vtt`. A page already built is skipped unless `--force`; the overview is
+rebuilt every run, so a new recording appears in it without `--force`. See `SPEC.md`.
+
+## The pipeline skill
+
+The `transcript-pipeline` skill (`.claude/skills/transcript-pipeline/SKILL.md`) runs the
+whole flow over `workspace/`: it works out which stage each file is at, transcribes a file
+that has none (after asking whether to install the model here or on the user's own
+machine), does the cleaning, and builds the viewers. The cleaning is the skill's judgment
+step — it reads the `.vtt`, corrects it, and writes `clip.clean.vtt` (same cues, text
+corrected, with `NOTE title:`/`NOTE heading:` markers the viewer shows as headings) and a
+readable `clip.md`.
 
 ## Tests
 
@@ -101,9 +123,9 @@ tool on a real clip, not mocked.
 
 ## Conventions
 
-- Python, `src/` layout, package `video_to_transcript`. Keep the layers separate:
-  transcription knows faster-whisper, output knows the file formats, the CLI joins them
-  and owns every message the user reads.
+- Python, `src/` layout, package `video_to_transcript`. Keep the layers separate — SPEC.md's
+  "Keep the layers separate" lists each part. The rule that binds them: the two CLI entry
+  points (`cli`, `viewer_cli`) own every message the user reads, and nothing imports a CLI.
 - No system-`ffmpeg` check anywhere. PyAV provides the decoder; a check for a system
   binary would reject a working machine.
 - Fail with one plain line that names what is missing and the fix, never a traceback.

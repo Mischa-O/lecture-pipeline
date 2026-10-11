@@ -1,3 +1,8 @@
+# Workspace: the folder you drop recordings into. Its media and generated transcripts and
+# viewers stay local; the empty folder itself is kept (the .gitkeep below is tracked).
+workspace/*
+!workspace/.gitkeep
+
 # Python
 .venv/
 __pycache__/

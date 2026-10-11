@@ -5,19 +5,15 @@ from __future__ import annotations
 
 import argparse
 import math
-import os
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from .discovery import first_stem_collision, media_under
 from .errors import TranscriptError, one_line
 from .output import output_path, write_transcript
 from .transcribe import ProgressCallback, Transcriber, supported_languages
-
-VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"})
-AUDIO_EXTENSIONS = frozenset({".mp3", ".m4a", ".wav", ".flac", ".aac", ".ogg", ".opus", ".wma"})
-MEDIA_EXTENSIONS = VIDEO_EXTENSIONS | AUDIO_EXTENSIONS
 
 # The progress bar's layout, used only when the audio duration is known: a percentage, the
 # bar, the audio position, and elapsed/remaining time. Its {total}/{percentage} fields need
@@ -62,13 +58,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def _run(args: argparse.Namespace) -> None:
-    path: Path = args.path
-    if not path.exists():
-        raise TranscriptError(f"no such file or directory: {path}")
-
-    media = find_media(path)
-    if not media:
-        raise TranscriptError(f"no audio or video files found under {path}")
+    media = media_under(args.path)
 
     collision = first_stem_collision(media)
     if collision is not None:
@@ -161,36 +151,6 @@ def _validate_language(language: str) -> None:
             f"'{language}' is not a language faster-whisper supports. "
             "Pass a code like en, de, fr, or es."
         )
-
-
-def find_media(path: Path) -> list[Path]:
-    """The media files to transcribe: the directory's media files in sorted path order,
-    or the single file itself (transcribed whatever its extension). Directory symlinks
-    are not followed, so output is never written outside the directory the user named."""
-    if path.is_dir():
-        found: list[Path] = []
-        for directory, subdirs, names in os.walk(path, followlinks=False):
-            subdirs[:] = [d for d in subdirs if not d.startswith(".")]  # don't descend .git, .Trash
-            for name in names:
-                if name.startswith("."):
-                    continue  # skip dotfiles and macOS "._" AppleDouble companions
-                candidate = Path(directory) / name
-                if candidate.suffix.lower() in MEDIA_EXTENSIONS:
-                    found.append(candidate)
-        return sorted(found)
-    return [path]
-
-
-def first_stem_collision(paths: list[Path]) -> tuple[Path, Path] | None:
-    """The first pair of inputs in one directory that share a stem, so would write the
-    same `.vtt`; None when every output name is unique."""
-    seen: dict[tuple[Path, str], Path] = {}
-    for path in paths:
-        key = (path.parent, path.stem)
-        if key in seen:
-            return seen[key], path
-        seen[key] = path
-    return None
 
 
 def is_done(media: Path) -> bool:

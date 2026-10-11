@@ -16,6 +16,7 @@ dependencies = ["faster-whisper>=1.0,<2", "av>=11,<14.3", "tqdm>=4"]
 
 [project.scripts]
 video-to-transcript = "video_to_transcript.cli:main"
+transcript-viewer = "video_to_transcript.viewer_cli:main"
 
 [build-system]
 requires = ["hatchling"]

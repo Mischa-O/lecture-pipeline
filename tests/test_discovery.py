@@ -1,7 +1,8 @@
 import os
 from pathlib import Path
 
-from video_to_transcript.cli import find_media, first_stem_collision, is_done
+from video_to_transcript.cli import is_done
+from video_to_transcript.discovery import find_media, first_stem_collision
 
 
 def touch(path: Path) -> None:

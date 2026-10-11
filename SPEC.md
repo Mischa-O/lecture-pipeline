@@ -1,11 +1,16 @@
 # video-to-transcript — specification
 
-A command-line tool that turns videos and audio recordings into transcripts. Point it at
-one media file or a directory of them; for each file it writes a `.vtt` file (WebVTT: the
-spoken text with timestamps) next to the source. A separate Claude skill in this repo
-reads that output and produces a corrected, readable final transcript.
+Tooling that turns videos and audio recordings into transcripts and an interactive viewer.
+Two command-line tools and one Claude skill form a pipeline:
 
-This document is the contract for the implementation. An engineer can build the tool
+- `video-to-transcript` transcribes a media file (or a directory of them) and writes a
+  `.vtt` (WebVTT: the spoken text with timestamps) next to each source.
+- The `transcript-pipeline` skill drives the flow and does the cleaning, producing a
+  corrected `.clean.vtt` and a readable `.md`.
+- `transcript-viewer` builds a self-contained `.html` viewer (a player beside the
+  transcript) for each recording and one searchable overview per folder.
+
+This document is the contract for the implementation. An engineer can build the tools
 from this file without further questions.
 
 ## Scope
@@ -17,9 +22,11 @@ In scope:
   local, at a language the caller sets.
 - One output file per input: a WebVTT transcript with segment-level timestamps.
 - Skipping inputs that already have output, with a flag to force redo.
-- An in-repo Claude skill, `transcript-cleanup`, that corrects a transcript and turns it
-  into a readable Markdown document (punctuation and paragraphs restored, headings added
-  where they help).
+- A second CLI, `transcript-viewer`, that builds a self-contained HTML viewer from a
+  transcript: a per-recording page, and one searchable overview page per folder.
+- An in-repo Claude skill, `transcript-pipeline`, that drives the flow over the `workspace/`
+  folder and does the cleaning — correcting a transcript and turning it into a readable
+  Markdown document (punctuation and paragraphs restored, headings added where they help).
 
 Out of scope (named so a reviewer can hold the build to it):
 
@@ -121,7 +128,7 @@ Okay. So we're at week three, and this is the last week of the top part.
 - A transcript with no speech is the `WEBVTT` header alone — a valid, empty cue list.
 
 The file records only the spoken text and its timestamps, no metadata about how it was
-made. It is the raw draft; the `transcript-cleanup` skill produces the readable final
+made. It is the raw draft; the `transcript-pipeline` skill produces the readable final
 version.
 
 ## Behavior and failure
@@ -162,6 +169,64 @@ is wrong and the single action that fixes it — never a raw traceback:
 A model that is cached is loaded; one that is not is downloaded on first use, not an
 error.
 
+## The viewer command
+
+```
+transcript-viewer <path> [--force] [--title TITLE]
+```
+
+Also runnable as a console script installed by `uv sync`.
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `<path>` | — | A media file, or a folder of recordings searched recursively. Required. |
+| `--force` | off | Rebuild a viewer even when its `.html` already exists. |
+| `--title` | — | The page heading. Defaults to the recording's or folder's name. |
+
+It builds the viewer from the transcript beside each recording: `clip.clean.vtt` when it
+exists (so the viewer shows the cleaned text and its headings), otherwise the raw
+`clip.vtt`. A recording with neither prints a line saying so and is left for later.
+
+- For a **single media file**, it writes `clip.html` beside it. A file with no transcript
+  is an error (nothing to build).
+- For a **folder**, it writes `clip.html` next to each recording that has a transcript, and
+  one `index.html` at the folder's top level: the overview that searches across every
+  recording in the folder. A recording's page is skipped when its `.html` already exists
+  unless `--force`; the overview is rebuilt every run, so a newly added recording appears in
+  it without `--force`. A folder with no transcripts is an error.
+
+It reuses the transcription tool's media discovery, skip-by-existence, and same-stem
+collision rules, and the same failure discipline: one plain line naming what is wrong,
+never a traceback. A recording named `index` in a folder's top level is refused, because
+its page and the overview would both be `index.html`.
+
+### The HTML viewer
+
+Each page is a single HTML file with its CSS and script inline and the transcript embedded
+as inline JSON; it loads nothing over the network. It references its video only by a path
+relative to the page (a bare filename for the per-recording page). So it opens straight
+from disk on macOS, Windows, or Linux, and keeps working when the video and its `.html`
+(and `.vtt`) are moved together to another folder. The embedded transcript text and the
+video name are untrusted; the JSON escapes `<` so a `</script>` in the text cannot end the
+data block, and the script writes that text to the page only as text, never as markup.
+
+A **per-recording page** shows the player beside the transcript, and:
+
+- A **line-by-line** view (one cue per row, with a timestamp) and a **full-text** view
+  (cues flowed into paragraphs, broken at the larger gaps between cues), toggled by a
+  button. In both, clicking any line or sentence seeks the player to that moment.
+- Section **headings** shown in place, read from `NOTE heading:` markers in the transcript,
+  and the document title from a `NOTE title:` marker.
+- **Play-follow**: the cue playing now is highlighted and scrolled into view.
+- A **search box** that highlights matches in the transcript and jumps to them.
+- A timestamp that is also a real link to the video at that time, so a modifier-click or
+  right-click opens just the video there in a new tab.
+
+A **folder overview page** (`index.html`) has one shared player and a search box over every
+recording's transcript. A match shows the recording, the time, and the surrounding text;
+clicking it plays that recording at that moment in the shared player. Each recording also
+links to its own per-recording page.
+
 ## Project layout
 
 ```
@@ -174,19 +239,27 @@ video-to-transcript/
 ├── .gitignore
 ├── .claude/
 │   └── skills/
-│       └── transcript-cleanup/
-│           └── SKILL.md      # the cleanup skill (see "The cleanup skill")
+│       └── transcript-pipeline/
+│           └── SKILL.md      # the pipeline + cleanup skill (see "The pipeline skill")
+├── workspace/               # where recordings are processed; git-ignored, kept by .gitkeep
+│   └── .gitkeep
 ├── src/
 │   └── video_to_transcript/
 │       ├── __init__.py       # __version__, read from package metadata
 │       ├── __main__.py       # enables `python -m video_to_transcript`
-│       ├── cli.py            # arguments, media discovery, per-file orchestration, messages
+│       ├── cli.py            # transcription CLI: arguments, per-file orchestration, messages
+│       ├── viewer_cli.py     # viewer CLI: builds the HTML pages, messages
+│       ├── discovery.py      # find the media under a path; same-stem collisions
 │       ├── transcribe.py     # faster-whisper call → Transcript
-│       ├── transcript.py     # the Segment and Transcript data shapes
-│       ├── output.py         # write the WebVTT transcript
+│       ├── transcript.py     # Segment, Transcript, Heading, VttDocument data shapes
+│       ├── output.py         # WebVTT read and write, and every output name
+│       ├── viewer.py         # render a transcript into the HTML viewer
 │       └── errors.py         # TranscriptError, the one user-facing failure type
 └── tests/
     ├── test_output.py        # WebVTT rendering and the output file
+    ├── test_vtt.py           # WebVTT reading, path names, the viewer write
+    ├── test_viewer.py        # HTML viewer rendering and escaping
+    ├── test_viewer_cli.py    # viewer CLI: pages, overview, skip, force, errors
     ├── test_discovery.py     # media discovery, stem collisions, skip logic
     ├── test_transcribe.py    # segment cleaning (trim and drop empty)
     └── test_cli.py           # CLI orchestration: transcribe, skip, force, errors
@@ -195,27 +268,43 @@ video-to-transcript/
 Keep the layers separate:
 
 - `transcribe.py` knows faster-whisper and nothing about files.
-- `output.py` knows the WebVTT format, the output name, and nothing about faster-whisper.
-- `transcript.py` holds the `Segment` and `Transcript` shapes; `transcribe.py` and
-  `output.py` both depend on it.
-- `cli.py` joins them and owns every message the user sees.
+- `output.py` knows the WebVTT format (read and write) and every output name, and nothing
+  about faster-whisper.
+- `viewer.py` knows the viewer's HTML; it takes parsed cues and returns a string, and knows
+  nothing of files.
+- `discovery.py` finds the media under a path; it knows the filesystem and imports no other
+  layer, only the shared `errors` type.
+- `transcript.py` holds the `Segment`, `Transcript`, `Heading`, and `VttDocument` shapes;
+  it imports no other part, and the parts that produce or consume those values depend on it.
+- `cli.py` and `viewer_cli.py` are the two entry points; each joins the parts and owns every
+  message its user sees. Nothing imports a CLI.
 
 ## Safety
 
-Media files are untrusted input. Two rules follow:
+Media files are untrusted input, and so is the text of a `.vtt` the viewer reads and the
+name of a media file. Three rules follow:
 
 - Never build a shell command from a filename. Call faster-whisper and PyAV through their
   Python APIs, and if a subprocess is ever needed, pass arguments as a list, never
   `shell=True`.
 - Decoding is PyAV's job. The tool does not parse container internals itself.
+- The viewer treats transcript text and video names as data, never markup: the inline JSON
+  escapes `<` so a `</script>` cannot end the data block, and the page's script writes that
+  text to the DOM only as text.
 
-## The cleanup skill
+## The pipeline skill
 
-`.claude/skills/transcript-cleanup/SKILL.md` defines a Claude skill that reads an input's
-`.vtt` and writes two files: `clip.clean.vtt`, the same cues with the text corrected, and
-`clip.md`, a readable document — misheard words corrected from context; punctuation,
-paragraphs, and line breaks restored; topic headings added; and filler removed, while
-keeping what the speaker actually said. A coding agent that can delegate may clean many
-files in parallel with smaller models to save time and cost, but need not. The skill is
-the second step and is optional — the tool above produces usable output on its own. The
-skill's own file is its contract; this section only places it in the pipeline.
+`.claude/skills/transcript-pipeline/SKILL.md` defines a Claude skill that drives the whole
+flow over the `workspace/` folder: it works out which stage each recording is at and does
+only what is left. It transcribes a recording that has no transcript (asking first whether
+to install the model in the session or to hand the user the command to run on their own
+machine), then does the cleaning, then builds the viewers.
+
+The cleaning is the skill's own judgment step. It reads a recording's `.vtt` and writes two
+files: `clip.clean.vtt`, the same cues with the text corrected and the title and section
+headings carried as `NOTE title:` and `NOTE heading:` markers (so the viewer can show
+them), and `clip.md`, a readable document — misheard words corrected from context;
+punctuation, paragraphs, and line breaks restored; topic headings added; and filler
+removed, while keeping what the speaker actually said. A coding agent that can delegate may
+clean many files in parallel with smaller models, but need not. The skill's own file is its
+contract; this section only places it in the pipeline.
