@@ -43,7 +43,7 @@ def script_of(page: str) -> str:
     return re.search(r"<script>\n(.*?)\n</script>", page, re.DOTALL).group(1)
 
 
-def test_video_page_wires_the_five_player_controls():
+def test_recording_page_wires_its_controls():
     # These controls are behavior the browser runs, so the guard is that each one's wiring is
     # present in the inlined script and style. The asserts pin not just that a control exists
     # but the clauses a silent regression would drop (the typing guard, the rate bound, the
@@ -64,9 +64,26 @@ def test_video_page_wires_the_five_player_controls():
     assert "RATES = [1, 1.25, 1.5, 1.75, 2]" in script, "the five speed rates"
     assert "videoEl.defaultPlaybackRate = r" in script, "rate kept across a src swap"
     assert 'closest("button.speed")' in script and "setRate(parseFloat(b.dataset.r))" in script, "a click sets that rate"
-    assert ".speeds button" in style, "speed buttons styled"
+    assert ".ctl " in style and ".ctl.speed.active" in style, "control buttons styled"
     assert "d <= RATES.length" in script, "digit keys bounded to the rate count"
     assert "setRate(RATES[d - 1])" in script, "each digit maps to its own rate"
+
+    # Space toggles play/pause (and suppresses the page-scroll default); Left/Right seek, with
+    # each arrow tied to its own direction so a sign flip is caught. All global.
+    assert re.search(r'e\.key === " "\) \{ e\.preventDefault\(\); playPause', script), "space toggles and stops page scroll"
+    assert "videoEl.paused" in script, "play/pause branches on paused state"
+    assert re.search(r'ArrowLeft".*?currentTime - SEEK_STEP', script), "Left seeks back"
+    assert re.search(r'ArrowRight".*?currentTime \+ SEEK_STEP', script), "Right seeks forward"
+
+    # Picture-in-picture: a button left of the speeds (controlEls before the rates) and the m/p
+    # keys, standard API plus the Safari presentation-mode fallback, shown only where a
+    # scriptable PiP exists (the pipOk guard, not an always-on dead button in Firefox).
+    assert 'class: "ctl pip"' in script and 'text: "PiP"' in script, "picture-in-picture button"
+    assert "controlEls.concat(speedBtns)" in script, "PiP sits left of the speed buttons"
+    assert 'e.key === "m"' in script and 'e.key === "p"' in script, "m/p open picture-in-picture"
+    assert "requestPictureInPicture" in script and "webkitSetPresentationMode" in script, "PiP standard API + Safari fallback"
+    assert "if (pipOk)" in script and "pictureInPictureEnabled" in script and "webkitSupportsPresentationMode" in script, "shown only where PiP exists"
+    assert re.search(r'if \(pipOk && \(e\.key === "m"', script), "the m/p keys share the pipOk guard (no dead key where PiP is absent)"
 
     # The keyboard shortcuts yield to a focused text field (pinning the `return`, the effect,
     # not just the condition) and to a modifier combo, so neither a typed query nor a browser
@@ -75,10 +92,11 @@ def test_video_page_wires_the_five_player_controls():
     assert '=== "TEXTAREA")) return' in script, "typing guard returns before acting"
     assert re.search(r"if \(e\.metaKey \|\| e\.ctrlKey \|\| e\.altKey\) return;", script), "shortcuts yield to a modifier combo"
 
-    # Ctrl/pinch + wheel zooms the transcript text, not the video. The zoom handler must return
-    # on a plain wheel and then preventDefault, which is what suppresses the browser's own page
-    # zoom; `preventDefault` alone is not enough to pin (it appears in every handler).
+    # Ctrl/pinch + wheel zooms the transcript text, not the video, and now from anywhere on the
+    # page (the listener is on the document). It must return on a plain wheel and then
+    # preventDefault, which is what suppresses the browser's own page zoom.
     assert "--tscale" in script and "--tscale" in style, "ctrl-wheel text zoom"
+    assert 'document.addEventListener("wheel"' in script, "zoom works anywhere, not only over the transcript"
     assert re.search(r"!e\.ctrlKey\)\s*return;\s*e\.preventDefault\(\)", script), "zoom suppresses native page zoom"
     assert "passive: false" in script, "zoom wheel listener is non-passive"
     assert "scale + (e.deltaY < 0 ? 0.1 : -0.1)" in script and "Math.min(3, Math.max(0.6" in script, "zoom steps and clamps"
@@ -93,10 +111,22 @@ def test_video_page_wires_the_five_player_controls():
     assert re.search(r"@media[^{]*\{[^@]*\.splitter\s*\{\s*display:\s*none", style, re.DOTALL), "splitter hidden on narrow layout"
 
     # Async play-follow: timeupdate scrolls only while following; a manual wheel/touch decouples
-    # and the jump button (or a line click) re-couples.
+    # and any of the three synced jump buttons (or a line click) re-couples. The playing line is
+    # centered, not merely scrolled into the nearest edge.
     assert "setActive(indexAt(videoEl.currentTime), following)" in script, "timeupdate scroll is gated by follow state"
     assert re.search(r'"touchmove".*?if \(following\) follow\(false\)', script), "a manual touch decouples"
-    assert "follow(true)" in script and "Jump to playing" in script and ".jump.off" in style, "jump / line click re-couple"
+    assert "following = on; jumps.forEach" in script, "all jump buttons share the follow state"
+    assert "var jumps = [jumpTop, jumpPlayer, jumpBottom]" in script, "the three buttons are in one array"
+    assert re.search(r'jumps\.forEach\(function \(b\) \{\s*b\.addEventListener\("click"', script), "every jump button re-couples on click"
+    assert "player.controls.appendChild(jumpPlayer)" in script, "the player-row jump button is mounted"
+    assert script.count('text: "Jump to playing"') == 3 and ".jump-bottom" in style, "three synced jump buttons, one at the foot"
+    assert re.search(r'function scrollToActive\(\)[^}]*block: "center"', script, re.DOTALL), "the play-follow scroll centers the playing line"
+
+    # The recording player has no status/time line (removed): a `.now` is built exactly once in
+    # the whole script, and it belongs to the overview page, which updates it on a recording
+    # pick and (with the time) on a search hit.
+    assert script.count('class: "now"') == 1, "only the overview keeps a status line"
+    assert script.count("now.textContent = v.title") == 2, "the overview updates its line on a pick and a search hit"
 
 
 def test_both_pages_build_their_player_through_the_shared_helper():

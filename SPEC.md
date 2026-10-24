@@ -217,10 +217,12 @@ A **per-recording page** shows the player beside the transcript, and:
   button. In both, clicking any line or sentence seeks the player to that moment.
 - Section **headings** shown in place, read from `NOTE heading:` markers in the transcript,
   and the document title from a `NOTE title:` marker.
-- **Play-follow**: the cue playing now is highlighted. The transcript scrolls to keep it in
-  view until you scroll the transcript yourself, which decouples the two so you can read
+- **Play-follow**: the cue playing now is highlighted. The transcript scrolls to keep it
+  centered until you scroll the transcript yourself, which decouples the two so you can read
   ahead or behind; a **Jump to playing** button lights up, and clicking it re-couples them
-  and scrolls to the playing cue. Clicking a line also re-couples from that line.
+  and centers the playing cue. Clicking a line also re-couples from that line. The same button
+  appears in the toolbar, in the player row, and across the foot of the transcript, all kept in
+  sync, so it is in reach wherever you have scrolled.
 - A **search box** that highlights matches in the transcript and jumps to them.
 - A timestamp that is also a real link to the video at that time, so a modifier-click or
   right-click opens just the video there in a new tab.
@@ -234,12 +236,16 @@ Both pages share these player and reading controls:
 
 - **Playback speed** buttons under the video (1×, 1.25×, 1.5×, 1.75×, 2×); the keys `1`–`5`
   pick the same five rates.
+- **Play/pause** with the space bar, and **seek** back or forward 5 seconds with the Left and
+  Right arrow keys — from anywhere on the page, not only the focused video.
 - **Fullscreen** the video with the `f` key (as well as the player's own control).
+- **Picture-in-picture**: a button left of the speed buttons, and the `m` or `p` key, open the
+  video in a floating window. Shown only where the browser supports it.
 - A **draggable divider** between the transcript and the player; dragging it resizes both,
   and the video resizes with its side. The divider is hidden on a narrow, single-column
   window where the two stack instead.
-- **Text zoom**: ctrl (or trackpad pinch) and the mouse wheel over the transcript scale its
-  text, like zooming a PDF, leaving the video unchanged.
+- **Text zoom**: ctrl (or trackpad pinch) and the mouse wheel, anywhere on the page, scale
+  the transcript text, like zooming a PDF, leaving the video unchanged.
 
 The page ignores the keyboard shortcuts while you type in the search box. These controls hold
 no state across a reload.

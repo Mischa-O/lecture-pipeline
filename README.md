@@ -96,11 +96,14 @@ uv run transcript-viewer ~/recordings/mycourse  # a folder → a page each + a s
 
 Each `clip.html` is a single self-contained file: a video player beside the transcript,
 with a line-by-line and a full-text view, search, and click-any-line-to-jump. It also offers
-playback speed (keys `1`–`5`), fullscreen (`f`), a draggable divider between the two sides,
-and ctrl-wheel text zoom. Scroll the transcript yourself and a **Jump to playing** button
-returns it to the moment playing. It opens straight from disk on macOS, Windows, or Linux,
-and keeps working when you move the video and its `.html` together to another folder. A
-folder also gets an `index.html` that searches across every recording in it.
+playback speed (keys `1`–`5`), play/pause (space) and 5-second seek back or forward (arrow
+keys), fullscreen (`f`), picture-in-picture (`m` or `p`), a draggable divider between the two
+sides, and ctrl-wheel text zoom; the keys work anywhere on the page except while you type in
+the search box. Scroll the transcript yourself and a **Jump to playing** button returns it to
+the moment playing. It opens straight
+from disk on macOS, Windows, or Linux, and keeps working when you move the video and its
+`.html` together to another folder. A folder also gets an `index.html` that searches across
+every recording in it.
 
 ## Troubleshooting
 

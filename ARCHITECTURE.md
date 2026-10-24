@@ -1,4 +1,4 @@
-# Architecture Contract — v5
+# Architecture Contract — v6
 > Binding. The enforce skill holds the code to every clause here. Changing a contract
 > bumps its version, on purpose, with a History entry under `.architecture/history/`.
 > History store: `.architecture/history/`. Dates are UTC; today is 2026-10-24.
@@ -178,13 +178,37 @@ flag semantics here.
   judgment that the three JS constants match the CSS minmaxes in `viewer.py`._
   _History: 2026-10-viewer-interactive-controls._
 - **one-global-keydown-listener** *(warn)* — page-global keyboard shortcuts live in one
-  `document` `keydown` listener inside `buildPlayer`, guarded against a focused
-  `INPUT`/`TEXTAREA` and modifier combos; add a new shortcut there, never as a second global
-  listener (the search box's own element-level listener is not the global one). The single-key
-  shortcuts (`f`, digits `1`–`5`) are intentionally global and not focus-gated or remappable
-  (a deliberate WCAG 2.1.4 tradeoff the user chose, mitigated by the typing/modifier guard), so
-  do not "fix" them into focus-gating. _Check: grep `addEventListener("keydown"` in
-  `viewer.py`; the `document`-level one is unique._ _History: 2026-10-viewer-interactive-controls._
+  `document` `keydown` listener inside `buildPlayer`, guarded in order: yield to a focused
+  `INPUT`/`TEXTAREA`, then yield on any meta/ctrl/alt modifier; add a new shortcut there, never
+  as a second global listener (the search box's own element-level listener is not the global
+  one). The single-key shortcuts — `f`, space, `ArrowLeft`/`ArrowRight`, `m`/`p`, and digits
+  `1`–`5` — are intentionally global and not focus-gated behind an opt-in or remappable (a
+  deliberate WCAG 2.1.4 (Character Key Shortcuts) tradeoff the user chose for the whole set,
+  mitigated by the typing/modifier guard), so do not "fix" them into focus-gating. Two
+  additional yields are by design, not accidents to remove: space and the arrows also yield
+  when the `<video>` itself is focused (it drives those natively and identically) and, on the
+  overview before a recording is loaded (`!videoEl.src`), so the results list still scrolls;
+  `m`/`p` fire only where `pipOk` holds (same gate as the PiP button, rule
+  `capability-gated-control-rendering`). _Check: grep `addEventListener("keydown"` in
+  `viewer.py`; the `document`-level one is unique, and its single-key set matches this list._
+  _History: 2026-10-viewer-interactive-controls, 2026-10-viewer-more-controls._
+- **capability-gated-control-rendering** *(warn)* — a viewer control the browser may not
+  support is rendered only behind a feature-detection gate, and its keyboard shortcut shares
+  that same gate so the key never acts where the button is absent. The first such control is
+  the PiP button and its `m`/`p` keys, both gated on `pipOk` (standard
+  `document.pictureInPictureEnabled`, else Safari's `webkitSupportsPresentationMode`); the
+  action itself uses the standard API with a `webkitSetPresentationMode` fallback. Add a
+  may-be-unsupported control this way: one detection flag, button and shortcut both read it.
+  _Check: reader judgment that the gated button and its key read the same detection flag._
+  _History: 2026-10-viewer-more-controls._
+- **mirror-a-control-through-shared-state** *(warn)* — one logical control shown in several
+  DOM places is the same control, not copies: build the elements into one array and drive them
+  from one state and one click handler, so they stay synced and a new mount site is one array
+  push. The "Jump to playing" control is the pattern — three buttons (toolbar, player row via
+  `player.controls`, full-width transcript foot `.jump-bottom`) in the `jumps` array, one
+  follow state toggled across all by `follow(on)`, all re-coupling on click. Do not add a
+  second copy with its own state. _Check: reader judgment that a multi-site control holds one
+  state and one handler, not per-site duplicates._ _History: 2026-10-viewer-more-controls._
 
 ## Intent
 

@@ -156,7 +156,7 @@ body {
 .views button { border: 0; background: var(--card); color: var(--text); padding: 6px 12px; font: inherit; cursor: pointer; }
 /* The one "active/engaged" look shared by every toggle: the view switch, the speed buttons,
    and the decoupled jump button. */
-.views button.active, .speeds button.active, .jump.off { background: var(--accent); color: #fff; border-color: var(--accent); }
+.views button.active, .ctl.speed.active, .jump.off { background: var(--accent); color: #fff; border-color: var(--accent); }
 input[type="search"] { flex: 1; min-width: 140px; padding: 7px 10px; font: inherit;
   color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
 .count { color: var(--muted); font-size: 13px; white-space: nowrap; }
@@ -182,13 +182,14 @@ a.ts:hover { text-decoration: underline; }
 mark { background: var(--mark); color: var(--mark-text); border-radius: 3px; }
 
 .player { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
-video { width: 100%; max-height: calc(100vh - 150px); background: #000; border-radius: 10px; }
+video { width: 100%; max-height: calc(100vh - 170px); background: #000; border-radius: 10px; }
 .now { color: var(--muted); font-size: 14px; min-height: 1.4em; font-variant-numeric: tabular-nums; }
 
-/* Playback-speed buttons under the video (also keys 1..5); the active rate is highlighted. */
-.speeds { display: flex; flex-wrap: wrap; gap: 6px; }
-.speeds button { border: 1px solid var(--border); background: var(--card); color: var(--text);
-  border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; font-variant-numeric: tabular-nums; }
+/* The controls row under the video: a picture-in-picture toggle, the playback-speed buttons
+   (also keys 1..5; the active rate is highlighted), and, on a recording page, a jump button. */
+.controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ctl { border: 1px solid var(--border); background: var(--card); color: var(--text);
+  border-radius: 6px; padding: 6px 12px; font: inherit; font-size: 15px; cursor: pointer; font-variant-numeric: tabular-nums; }
 
 /* The draggable divider between the panes; it is the grid's middle column. */
 .splitter { background: var(--border); cursor: col-resize; }
@@ -198,6 +199,8 @@ video { width: 100%; max-height: calc(100vh - 150px); background: #000; border-r
    manual scroll has decoupled them, to invite a click back to the playing cue. */
 .jump { border: 1px solid var(--border); background: var(--card); color: var(--muted);
   border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
+/* The third jump button spans the foot of the transcript column. */
+.jump-bottom { display: block; width: 100%; margin-top: 24px; }
 
 .vid { padding: 10px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 12px; }
 .linklike { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 0; cursor: pointer; text-align: left; }
@@ -300,23 +303,33 @@ _JS = """\
   }
 
   var RATES = [1, 1.25, 1.5, 1.75, 2];
+  var SEEK_STEP = 5; // seconds the arrow keys skip
 
-  // The player pane shared by both pages: the video, a row of playback-speed buttons, and the
-  // status line. Installs the page's keyboard shortcuts: `f` toggles fullscreen on the video,
-  // digit keys 1..5 pick a speed. Both ignore keys typed into a field or held with a modifier,
-  // so a key typed in the search box is never caught as a shortcut. Returns the pane and its
-  // status line; the video element is the shared `videoEl`.
-  function buildPlayer(nowText) {
+  // The player pane shared by both pages: the video and a controls row (a picture-in-picture
+  // toggle, then the playback-speed buttons). Installs the page's single global keyboard
+  // listener: `f` fullscreen, `m`/`p` picture-in-picture, space play/pause, Left/Right seek,
+  // digits 1..5 speed. All ignore keys typed into a field or held with a modifier, so a key
+  // typed in the search box is never caught as a shortcut. Returns the pane and the controls
+  // row (a recording page appends its jump button to it); the video is the shared `videoEl`.
+  function buildPlayer() {
     var right = el("aside", { class: "pane player" });
     videoEl = el("video", { controls: true, preload: "metadata" });
     var speedBtns = RATES.map(function (r) {
-      return el("button", { type: "button", class: "speed", "data-r": r, text: r + "\\u00d7" });
+      return el("button", { type: "button", class: "ctl speed", "data-r": r, text: r + "\\u00d7" });
     });
-    var speeds = el("div", { class: "speeds" }, speedBtns);
-    var now = el("div", { class: "now", text: nowText });
+    // Standard Picture-in-Picture, with Safari's webkitSetPresentationMode fallback; the button
+    // is shown only where one of them exists (not in Firefox, which has no scriptable PiP).
+    var pipOk = !!document.pictureInPictureEnabled ||
+      (typeof videoEl.webkitSupportsPresentationMode === "function" && videoEl.webkitSupportsPresentationMode("picture-in-picture"));
+    var controlEls = [];
+    if (pipOk) {
+      var pipBtn = el("button", { type: "button", class: "ctl pip", text: "PiP", title: "Picture-in-picture" });
+      pipBtn.addEventListener("click", togglePip);
+      controlEls.push(pipBtn);
+    }
+    var controls = el("div", { class: "controls" }, controlEls.concat(speedBtns));
     right.appendChild(videoEl);
-    right.appendChild(speeds);
-    right.appendChild(now);
+    right.appendChild(controls);
 
     function setRate(r) {
       // defaultPlaybackRate too: loading a new src (the collection page's recording switch)
@@ -325,7 +338,7 @@ _JS = """\
       videoEl.defaultPlaybackRate = r;
       speedBtns.forEach(function (b) { b.classList.toggle("active", parseFloat(b.dataset.r) === r); });
     }
-    speeds.addEventListener("click", function (e) {
+    controls.addEventListener("click", function (e) {
       var b = e.target.closest("button.speed");
       if (b) setRate(parseFloat(b.dataset.r));
     });
@@ -341,17 +354,45 @@ _JS = """\
         if (req) { var p = req.call(videoEl); if (p && p.catch) p.catch(function () {}); }
       }
     }
+    function togglePip() {
+      try {
+        if (document.pictureInPictureElement || videoEl.webkitPresentationMode === "picture-in-picture") {
+          if (document.exitPictureInPicture) { document.exitPictureInPicture().catch(function () {}); }
+          else if (videoEl.webkitSetPresentationMode) { videoEl.webkitSetPresentationMode("inline"); }
+        } else if (videoEl.requestPictureInPicture) {
+          videoEl.requestPictureInPicture().catch(function () {});
+        } else if (videoEl.webkitSetPresentationMode) {
+          videoEl.webkitSetPresentationMode("picture-in-picture");
+        }
+      } catch (err) { /* no video track, or PiP disallowed */ }
+    }
+    function playPause() {
+      // play() returns a promise in modern browsers (undefined in old ones); ignore a reject.
+      if (videoEl.paused) { var p = videoEl.play(); if (p && p.catch) p.catch(function () {}); }
+      else { videoEl.pause(); }
+    }
     document.addEventListener("keydown", function (e) {
       var a = document.activeElement;
       if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFullscreen(); return; }
+      // The m/p keys mirror the PiP button, so they act only where it is shown.
+      if (pipOk && (e.key === "m" || e.key === "M" || e.key === "p" || e.key === "P")) { e.preventDefault(); togglePip(); return; }
+      // Space and the arrows drive the video. Yield to a focused <video> (it handles them
+      // natively and identically, so acting here too would double it) and, on the overview
+      // before a recording is loaded, to the browser so its results list still scrolls.
+      var mediaKey = e.key === " " || e.key === "ArrowLeft" || e.key === "ArrowRight";
+      if (mediaKey && (a === videoEl || !videoEl.src)) return;
+      if (e.key === " ") { e.preventDefault(); playPause(); return; }
+      // Seek; the browser clamps currentTime to [0, duration].
+      if (e.key === "ArrowLeft") { e.preventDefault(); videoEl.currentTime = videoEl.currentTime - SEEK_STEP; return; }
+      if (e.key === "ArrowRight") { e.preventDefault(); videoEl.currentTime = videoEl.currentTime + SEEK_STEP; return; }
       // Digits 1..RATES.length pick a rate; a higher digit is left for the browser.
       var d = parseInt(e.key, 10);
       if (d >= 1 && d <= RATES.length) { e.preventDefault(); setRate(RATES[d - 1]); }
     });
 
-    return { right: right, now: now };
+    return { right: right, controls: controls };
   }
 
   // Pane-size limits. Keep equal to #app's grid-template-columns in the CSS (left minmax 320,
@@ -415,11 +456,13 @@ _JS = """\
     addZoom(left);
   }
 
-  // Ctrl (or trackpad pinch) + wheel over the transcript pane scales its text, like zooming a
-  // PDF, without touching the video. Only this gesture suppresses the browser's own page zoom.
+  // Ctrl (or trackpad pinch) + wheel anywhere on the page scales the left pane's text (the
+  // transcript, or the overview's results), like zooming a PDF, without touching the video.
+  // Only this gesture suppresses the browser's own page zoom; it is on the document, not the
+  // left pane, so it works over the video too.
   function addZoom(left) {
     var scale = 1;
-    left.addEventListener("wheel", function (e) {
+    document.addEventListener("wheel", function (e) {
       if (!e.ctrlKey) return;
       e.preventDefault();
       scale = Math.min(3, Math.max(0.6, scale + (e.deltaY < 0 ? 0.1 : -0.1)));
@@ -441,8 +484,8 @@ _JS = """\
     var views = el("div", { class: "views" }, [btnLines, btnText]);
     var search = el("input", { id: "search", type: "search", placeholder: "Search transcript" });
     var count = el("span", { class: "count" });
-    var jump = el("button", { type: "button", class: "jump", text: "Jump to playing" });
-    left.appendChild(el("div", { class: "toolbar" }, [views, search, count, jump]));
+    var jumpTop = el("button", { type: "button", class: "jump", text: "Jump to playing" });
+    left.appendChild(el("div", { class: "toolbar" }, [views, search, count, jumpTop]));
 
     var linesBody = el("div", { id: "lines", class: "body" });
     var textBody = el("div", { id: "text", class: "body hidden" });
@@ -464,14 +507,21 @@ _JS = """\
     });
     left.appendChild(linesBody);
     left.appendChild(textBody);
+    var jumpBottom = el("button", { type: "button", class: "jump jump-bottom", text: "Jump to playing" });
+    left.appendChild(jumpBottom);
 
-    var player = buildPlayer("Click any line to play from there");
-    var right = player.right, now = player.now;
+    var player = buildPlayer();
+    var right = player.right;
+    var jumpPlayer = el("button", { type: "button", class: "jump", text: "Jump to playing" });
+    player.controls.appendChild(jumpPlayer);
     mountPanes(left, right);
     currentVideo = data.video;
     videoEl.src = data.video; // load the first frame so the player is not empty
 
-    function follow(on) { following = on; jump.classList.toggle("off", !on); }
+    // The same jump-to-playing control appears in the toolbar, the player row, and the foot of
+    // the transcript; all share the follow state and re-couple on a click.
+    var jumps = [jumpTop, jumpPlayer, jumpBottom];
+    function follow(on) { following = on; jumps.forEach(function (b) { b.classList.toggle("off", !on); }); }
 
     function activeEl(i) { return view === "lines" ? (lineEls[i] && lineEls[i].row) : (textEls[i] && textEls[i].seg); }
 
@@ -485,13 +535,14 @@ _JS = """\
       if (i >= 0) {
         if (lineEls[i]) lineEls[i].row.classList.add("active");
         if (textEls[i]) textEls[i].seg.classList.add("active");
-        now.textContent = clock(cues[i].s);
         if (scroll) scrollToActive();
       }
     }
+    // Center the playing line vertically; at the start, with too little above it to center,
+    // the browser scrolls only to the top.
     function scrollToActive() {
       var target = activeEl(activeIdx);
-      if (target) target.scrollIntoView({ block: "nearest" });
+      if (target) target.scrollIntoView({ block: "center" });
     }
     function indexAt(t) { // the latest cue that has started at time t
       var lo = 0, hi = cues.length - 1, res = -1;
@@ -523,8 +574,10 @@ _JS = """\
     });
 
     // Decouple the transcript from playback on a manual scroll (wheel or touch), and re-couple
-    // it from the jump button. A ctrl+wheel is a zoom, not a scroll, so it leaves following on.
-    jump.addEventListener("click", function () { follow(true); if (activeIdx >= 0) scrollToActive(); });
+    // it from any jump button. A ctrl+wheel is a zoom, not a scroll, so it leaves following on.
+    jumps.forEach(function (b) {
+      b.addEventListener("click", function () { follow(true); if (activeIdx >= 0) scrollToActive(); });
+    });
     left.addEventListener("wheel", function (e) { if (!e.ctrlKey && following) follow(false); });
     left.addEventListener("touchmove", function () { if (following) follow(false); });
 
@@ -579,8 +632,12 @@ _JS = """\
     var results = el("div", { id: "results", class: "body" });
     left.appendChild(results);
 
-    var player = buildPlayer("Search, or pick a recording");
-    var right = player.right, now = player.now;
+    var player = buildPlayer();
+    var right = player.right;
+    // The overview keeps a status line: its one shared player plays any recording, so it names
+    // the recording a pick started (a search hit also shows the time).
+    var now = el("div", { class: "now", text: "Search, or pick a recording" });
+    right.appendChild(now);
     mountPanes(left, right);
 
     function showList() {
