@@ -1,7 +1,7 @@
-# Architecture Contract — v4
+# Architecture Contract — v5
 > Binding. The enforce skill holds the code to every clause here. Changing a contract
 > bumps its version, on purpose, with a History entry under `.architecture/history/`.
-> History store: `.architecture/history/`. Dates are UTC; today is 2026-10-11.
+> History store: `.architecture/history/`. Dates are UTC; today is 2026-10-24.
 
 `video-to-transcript` is a local command-line tool. It transcribes one media file or a
 directory of them with faster-whisper and writes one file beside each input: a `.vtt`
@@ -168,6 +168,23 @@ flag semantics here.
   rejects a non-finite timestamp that would serialize to unparseable JSON and blank the page.
   _Check: reader judgment of `viewer.py` and `read_vtt`._
   _History: 2026-10-file-url-viewer-hazards._
+- **splitter-constants-match-css-grid** *(warn)* — the CSS owns the viewer's default
+  two-pane layout (`#app` `grid-template-columns: minmax(320px,1fr) 8px minmax(400px,1.3fr)`).
+  The splitter's JS constants `LEFT_MIN=320`, `RIGHT_MIN=400`, `SPLITTER_PX=8` MUST equal
+  those CSS numbers; they are tied only by a comment. `clampLeft` clamps a drag with them.
+  The JS sets an inline `grid-template-columns` override only while dragging and clears it
+  with `removeProperty` to restore the CSS default. Editing the CSS grid without updating the
+  JS constants silently makes the drag clamp disagree with the rendered columns. _Check: reader
+  judgment that the three JS constants match the CSS minmaxes in `viewer.py`._
+  _History: 2026-10-viewer-interactive-controls._
+- **one-global-keydown-listener** *(warn)* — page-global keyboard shortcuts live in one
+  `document` `keydown` listener inside `buildPlayer`, guarded against a focused
+  `INPUT`/`TEXTAREA` and modifier combos; add a new shortcut there, never as a second global
+  listener (the search box's own element-level listener is not the global one). The single-key
+  shortcuts (`f`, digits `1`–`5`) are intentionally global and not focus-gated or remappable
+  (a deliberate WCAG 2.1.4 tradeoff the user chose, mitigated by the typing/modifier guard), so
+  do not "fix" them into focus-gating. _Check: grep `addEventListener("keydown"` in
+  `viewer.py`; the `document`-level one is unique._ _History: 2026-10-viewer-interactive-controls._
 
 ## Intent
 

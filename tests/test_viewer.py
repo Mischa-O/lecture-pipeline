@@ -38,6 +38,103 @@ def a_document() -> VttDocument:
     )
 
 
+def script_of(page: str) -> str:
+    """The inlined behavior script (not the JSON data block, which is a typed <script>)."""
+    return re.search(r"<script>\n(.*?)\n</script>", page, re.DOTALL).group(1)
+
+
+def test_video_page_wires_the_five_player_controls():
+    # These controls are behavior the browser runs, so the guard is that each one's wiring is
+    # present in the inlined script and style. The asserts pin not just that a control exists
+    # but the clauses a silent regression would drop (the typing guard, the rate bound, the
+    # zoom's preventDefault, the splitter clamp), each on its own line so a failure names the
+    # one control at fault. test_generated_script_is_valid_javascript proves the script parses.
+    page = render_video_page(a_document(), "clip.mp4", "My Talk")
+    script = script_of(page)
+    style = re.search(r"<style>\n(.*?)\n</style>", page, re.DOTALL).group(1)
+
+    # Fullscreen on `f`, with the iOS video-only fallback.
+    assert 'e.key === "f"' in script, "f-key fullscreen"
+    assert "requestFullscreen" in script and "webkitEnterFullscreen" in script, "fullscreen request + iOS fallback"
+
+    # Playback speed: the five rates, a click that sets the rate, digit-key selection bounded
+    # to the rate count (so keys past the list stay no-ops) and mapping each key to its own
+    # rate, and the defaultPlaybackRate assignment (not just the word) that keeps the chosen
+    # rate across the collection page's src swap.
+    assert "RATES = [1, 1.25, 1.5, 1.75, 2]" in script, "the five speed rates"
+    assert "videoEl.defaultPlaybackRate = r" in script, "rate kept across a src swap"
+    assert 'closest("button.speed")' in script and "setRate(parseFloat(b.dataset.r))" in script, "a click sets that rate"
+    assert ".speeds button" in style, "speed buttons styled"
+    assert "d <= RATES.length" in script, "digit keys bounded to the rate count"
+    assert "setRate(RATES[d - 1])" in script, "each digit maps to its own rate"
+
+    # The keyboard shortcuts yield to a focused text field (pinning the `return`, the effect,
+    # not just the condition) and to a modifier combo, so neither a typed query nor a browser
+    # shortcut like ctrl+F is caught.
+    assert 'a.tagName === "INPUT"' in script, "typing guard tests the focused field"
+    assert '=== "TEXTAREA")) return' in script, "typing guard returns before acting"
+    assert re.search(r"if \(e\.metaKey \|\| e\.ctrlKey \|\| e\.altKey\) return;", script), "shortcuts yield to a modifier combo"
+
+    # Ctrl/pinch + wheel zooms the transcript text, not the video. The zoom handler must return
+    # on a plain wheel and then preventDefault, which is what suppresses the browser's own page
+    # zoom; `preventDefault` alone is not enough to pin (it appears in every handler).
+    assert "--tscale" in script and "--tscale" in style, "ctrl-wheel text zoom"
+    assert re.search(r"!e\.ctrlKey\)\s*return;\s*e\.preventDefault\(\)", script), "zoom suppresses native page zoom"
+    assert "passive: false" in script, "zoom wheel listener is non-passive"
+    assert "scale + (e.deltaY < 0 ? 0.1 : -0.1)" in script and "Math.min(3, Math.max(0.6" in script, "zoom steps and clamps"
+
+    # A draggable divider resizes the panes (and so the video), clamped against the pane
+    # minimums so a drag cannot collapse either side, re-clamped when the window shrinks, and
+    # hidden on the narrow stacked layout. clampLeft's arithmetic is pinned behaviorally in
+    # test_splitter_clamp_keeps_both_panes_open.
+    assert "col-resize" in style and "gridTemplateColumns" in script, "draggable splitter"
+    assert "clampLeft" in script and "RIGHT_MIN" in script, "splitter clamp keeps the panes open"
+    assert 'addEventListener("resize"' in script, "a shrunk window re-clamps the split"
+    assert re.search(r"@media[^{]*\{[^@]*\.splitter\s*\{\s*display:\s*none", style, re.DOTALL), "splitter hidden on narrow layout"
+
+    # Async play-follow: timeupdate scrolls only while following; a manual wheel/touch decouples
+    # and the jump button (or a line click) re-couples.
+    assert "setActive(indexAt(videoEl.currentTime), following)" in script, "timeupdate scroll is gated by follow state"
+    assert re.search(r'"touchmove".*?if \(following\) follow\(false\)', script), "a manual touch decouples"
+    assert "follow(true)" in script and "Jump to playing" in script and ".jump.off" in style, "jump / line click re-couple"
+
+
+def test_both_pages_build_their_player_through_the_shared_helper():
+    # Fullscreen and speed belong to both pages. One script serves both, so the helper is
+    # defined once and each page builder mounts its player through it, not reimplemented per
+    # page. The collection page carries the same script, so the per-recording page proves both.
+    # Keyed on the exact mount statement (not a bare "buildPlayer(" count, which a comment
+    # mentioning the helper would inflate): one definition, one mount per builder.
+    video = script_of(render_video_page(a_document(), "clip.mp4", "t"))
+    collection = script_of(render_collection_page([CollectionEntry("L1", "a.mp4", "a.html", a_document())], "C"))
+    assert video == collection, "one script serves both pages"
+    assert video.count("function buildPlayer(") == 1, "the player helper is defined once"
+    assert video.count("var player = buildPlayer(") == 2, "each page builder mounts through the helper"
+    assert video.count("function mountPanes(") == 1, "the pane-mount tail is defined once"
+    assert video.count("mountPanes(left, right);") == 2, "each page builder mounts through the shared tail"
+
+
+def test_splitter_clamp_keeps_both_panes_open(tmp_path):
+    # The splitter clamp is the one pure function in the page, so its arithmetic is checked for
+    # real: extract its constants and body from the inlined script and run them in node, the
+    # way test_generated_script_is_valid_javascript shells to node. A string-presence assert
+    # cannot tell a correct clamp from an inverted one; this can. Skipped where node is absent.
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    script = script_of(render_video_page(a_document(), "clip.mp4", "t"))
+    consts = re.search(r"var LEFT_MIN =[^;]*;", script).group(0)
+    clamp = re.search(r"function clampLeft\(x, width\) \{.*?\n  \}", script, re.DOTALL).group(0)
+    # left=320/right=400/gap=8: at width 1200 the left pane clamps into [320, 1200-400-8=792],
+    # and at 700 the two minimums plus the gap do not fit, so the clamp refuses with null.
+    probe = "console.log(JSON.stringify([clampLeft(100,1200),clampLeft(900,1200),clampLeft(500,1200),clampLeft(600,700)]));"
+    source = tmp_path / "clamp.js"
+    source.write_text(consts + "\n" + clamp + "\n" + probe, encoding="utf-8")
+    result = subprocess.run([node, str(source)], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [320, 792, 500, None]
+
+
 def test_video_page_is_a_self_contained_html_document():
     page = render_video_page(a_document(), "clip.mp4", "My Talk")
     assert page.startswith("<!doctype html>")

@@ -91,8 +91,8 @@ def _relative_url(relative_path: str) -> str:
 
 def _video_cues(document: VttDocument) -> list[dict[str, object]]:
     """The cues as the page's script reads them: start (`s`), end (`e`), text (`t`), and the
-    section heading (`h`) on the cue that begins a section. End drives play-follow and the
-    gap that breaks paragraphs in the full-text view."""
+    section heading (`h`) on the cue that begins a section. Play-follow and seeking key off
+    start; end is carried only to size the gap that breaks paragraphs in the full-text view."""
     heading_at = {heading.start: heading.text for heading in document.headings}
     cues: list[dict[str, object]] = []
     for cue in document.cues:
@@ -141,24 +141,28 @@ body {
   background: var(--bg); color: var(--text);
   font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
 }
-#app { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(400px, 1.3fr); height: 100vh; }
+#app { display: grid; grid-template-columns: minmax(320px, 1fr) 8px minmax(400px, 1.3fr); height: 100vh; }
 
 .pane { height: 100vh; overflow-y: auto; }
-#left { padding: 24px 24px 64px; border-right: 1px solid var(--border); }
-#left h1 { font-size: 24px; margin: 0 0 16px; }
+/* The transcript text scales with --tscale (ctrl/pinch + wheel zoom); inner sizes are em so
+   they scale together. The video pane keeps its own size. */
+#left { padding: 24px 24px 64px; font-size: calc(16px * var(--tscale, 1)); }
+#left h1 { font-size: 1.5em; margin: 0 0 16px; }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
   position: sticky; top: 0; background: var(--bg); padding: 8px 0 12px; border-bottom: 1px solid var(--border);
   margin-bottom: 16px; z-index: 1; }
 .views { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .views button { border: 0; background: var(--card); color: var(--text); padding: 6px 12px; font: inherit; cursor: pointer; }
-.views button.active { background: var(--accent); color: #fff; }
+/* The one "active/engaged" look shared by every toggle: the view switch, the speed buttons,
+   and the decoupled jump button. */
+.views button.active, .speeds button.active, .jump.off { background: var(--accent); color: #fff; border-color: var(--accent); }
 input[type="search"] { flex: 1; min-width: 140px; padding: 7px 10px; font: inherit;
   color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
 .count { color: var(--muted); font-size: 13px; white-space: nowrap; }
 
 .body.hidden { display: none; }
-.heading { font-size: 18px; margin: 28px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.heading { font-size: 1.125em; margin: 28px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .heading:first-child { margin-top: 0; }
 
 .cue { display: flex; gap: 10px; padding: 3px 6px; border-radius: 6px; cursor: pointer; align-items: baseline; }
@@ -169,7 +173,7 @@ a.ts { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; font-si
 a.ts:hover { text-decoration: underline; }
 .cue .txt { flex: 1; }
 
-#text { font-size: 17px; }
+#text { font-size: 1.0625em; }
 #text .para { margin: 0 0 14px; }
 .seg { cursor: pointer; border-radius: 3px; }
 .seg:hover { background: var(--accent-bg); }
@@ -178,8 +182,22 @@ a.ts:hover { text-decoration: underline; }
 mark { background: var(--mark); color: var(--mark-text); border-radius: 3px; }
 
 .player { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
-video { width: 100%; max-height: calc(100vh - 80px); background: #000; border-radius: 10px; }
+video { width: 100%; max-height: calc(100vh - 150px); background: #000; border-radius: 10px; }
 .now { color: var(--muted); font-size: 14px; min-height: 1.4em; font-variant-numeric: tabular-nums; }
+
+/* Playback-speed buttons under the video (also keys 1..5); the active rate is highlighted. */
+.speeds { display: flex; flex-wrap: wrap; gap: 6px; }
+.speeds button { border: 1px solid var(--border); background: var(--card); color: var(--text);
+  border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; font-variant-numeric: tabular-nums; }
+
+/* The draggable divider between the panes; it is the grid's middle column. */
+.splitter { background: var(--border); cursor: col-resize; }
+.splitter:hover, .splitter:active { background: var(--accent); }
+
+/* "Jump to playing": muted while the transcript follows playback, highlighted (.off) once a
+   manual scroll has decoupled them, to invite a click back to the playing cue. */
+.jump { border: 1px solid var(--border); background: var(--card); color: var(--muted);
+  border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
 
 .vid { padding: 10px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 12px; }
 .linklike { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 0; cursor: pointer; text-align: left; }
@@ -197,7 +215,7 @@ a.open:hover { text-decoration: underline; }
   .pane { height: auto; overflow: visible; }
   .player { position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--border); z-index: 2; }
   video { max-height: 40vh; }
-  #left { border-right: 0; }
+  .splitter { display: none; }
 }
 """
 
@@ -281,9 +299,139 @@ _JS = """\
     return m ? parseFloat(m[1]) : null;
   }
 
+  var RATES = [1, 1.25, 1.5, 1.75, 2];
+
+  // The player pane shared by both pages: the video, a row of playback-speed buttons, and the
+  // status line. Installs the page's keyboard shortcuts: `f` toggles fullscreen on the video,
+  // digit keys 1..5 pick a speed. Both ignore keys typed into a field or held with a modifier,
+  // so a key typed in the search box is never caught as a shortcut. Returns the pane and its
+  // status line; the video element is the shared `videoEl`.
+  function buildPlayer(nowText) {
+    var right = el("aside", { class: "pane player" });
+    videoEl = el("video", { controls: true, preload: "metadata" });
+    var speedBtns = RATES.map(function (r) {
+      return el("button", { type: "button", class: "speed", "data-r": r, text: r + "\\u00d7" });
+    });
+    var speeds = el("div", { class: "speeds" }, speedBtns);
+    var now = el("div", { class: "now", text: nowText });
+    right.appendChild(videoEl);
+    right.appendChild(speeds);
+    right.appendChild(now);
+
+    function setRate(r) {
+      // defaultPlaybackRate too: loading a new src (the collection page's recording switch)
+      // resets playbackRate to it, so the chosen rate would otherwise drop back to 1x.
+      videoEl.playbackRate = r;
+      videoEl.defaultPlaybackRate = r;
+      speedBtns.forEach(function (b) { b.classList.toggle("active", parseFloat(b.dataset.r) === r); });
+    }
+    speeds.addEventListener("click", function (e) {
+      var b = e.target.closest("button.speed");
+      if (b) setRate(parseFloat(b.dataset.r));
+    });
+    setRate(1);
+
+    function toggleFullscreen() {
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        var exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) exit.call(document);
+      } else {
+        // webkitEnterFullscreen is iOS Safari's video-only fullscreen (no element API there).
+        var req = videoEl.requestFullscreen || videoEl.webkitRequestFullscreen || videoEl.webkitEnterFullscreen;
+        if (req) { var p = req.call(videoEl); if (p && p.catch) p.catch(function () {}); }
+      }
+    }
+    document.addEventListener("keydown", function (e) {
+      var a = document.activeElement;
+      if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFullscreen(); return; }
+      // Digits 1..RATES.length pick a rate; a higher digit is left for the browser.
+      var d = parseInt(e.key, 10);
+      if (d >= 1 && d <= RATES.length) { e.preventDefault(); setRate(RATES[d - 1]); }
+    });
+
+    return { right: right, now: now };
+  }
+
+  // Pane-size limits. Keep equal to #app's grid-template-columns in the CSS (left minmax 320,
+  // divider 8px, right minmax 400): a drag clamps to the same minimums the default layout
+  // declares, so neither pane can be dragged below them.
+  var LEFT_MIN = 320, RIGHT_MIN = 400, SPLITTER_PX = 8;
+
+  // The left-column width for a target x within a container of the given width, clamped so the
+  // right pane keeps its minimum; null when even the two minimums do not fit (keep the default).
+  function clampLeft(x, width) {
+    var max = width - RIGHT_MIN - SPLITTER_PX;
+    return max < LEFT_MIN ? null : Math.min(max, Math.max(LEFT_MIN, x));
+  }
+
+  // The drag handle between the panes, laid out as the grid's middle column. Dragging fixes the
+  // left column's width; the video, sized to its pane, resizes with it. The CSS owns the default
+  // ratio (used until the first drag, and restored when a shrunk window no longer fits a fixed
+  // width); on the narrow stacked layout the handle is hidden (see the CSS).
+  function buildSplitter() {
+    var splitter = el("div", { class: "splitter" });
+    var leftWidth = null; // px once dragged; null keeps the CSS default ratio
+    function apply() {
+      if (leftWidth != null) app.style.gridTemplateColumns = leftWidth + "px " + SPLITTER_PX + "px 1fr";
+      else app.style.removeProperty("grid-template-columns");
+    }
+    splitter.addEventListener("pointerdown", function (e) {
+      e.preventDefault();
+      // Capture the pointer so the drag still receives move and the release even when the
+      // cursor leaves the window; without it a button released off-screen never ends the drag.
+      if (splitter.setPointerCapture) splitter.setPointerCapture(e.pointerId);
+      var move = function (ev) {
+        var rect = app.getBoundingClientRect();
+        var w = clampLeft(ev.clientX - rect.left, rect.width);
+        if (w != null) { leftWidth = w; apply(); }
+      };
+      var up = function () {
+        splitter.removeEventListener("pointermove", move);
+        splitter.removeEventListener("pointerup", up);
+        splitter.removeEventListener("pointercancel", up);
+      };
+      splitter.addEventListener("pointermove", move);
+      splitter.addEventListener("pointerup", up);
+      splitter.addEventListener("pointercancel", up);
+    });
+    // Re-clamp a fixed width when the window changes, so it never squeezes the video below its
+    // minimum; drop back to the default ratio when the panes no longer fit.
+    window.addEventListener("resize", function () {
+      if (leftWidth == null) return;
+      leftWidth = clampLeft(leftWidth, app.getBoundingClientRect().width);
+      apply();
+    });
+    return splitter;
+  }
+
+  // Append the transcript pane, the drag handle, and the player pane to the grid, and enable
+  // transcript text zoom. The shared tail of both page builders.
+  function mountPanes(left, right) {
+    app.appendChild(left);
+    app.appendChild(buildSplitter());
+    app.appendChild(right);
+    addZoom(left);
+  }
+
+  // Ctrl (or trackpad pinch) + wheel over the transcript pane scales its text, like zooming a
+  // PDF, without touching the video. Only this gesture suppresses the browser's own page zoom.
+  function addZoom(left) {
+    var scale = 1;
+    left.addEventListener("wheel", function (e) {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      scale = Math.min(3, Math.max(0.6, scale + (e.deltaY < 0 ? 0.1 : -0.1)));
+      left.style.setProperty("--tscale", scale.toFixed(2));
+    }, { passive: false });
+  }
+
   function buildVideoPage() {
     document.title = data.title || data.video;
-    var cues = data.cues, lineEls = [], textEls = [], activeIdx = -1, view = "lines";
+    // `following` is play-follow: while true, each timeupdate auto-scrolls the transcript to
+    // the playing cue. The wheel/touch and jump listeners below flip it.
+    var cues = data.cues, lineEls = [], textEls = [], activeIdx = -1, view = "lines", following = true;
 
     var left = el("main", { id: "left", class: "pane" });
     left.appendChild(el("h1", { text: data.title || data.video }));
@@ -293,7 +441,8 @@ _JS = """\
     var views = el("div", { class: "views" }, [btnLines, btnText]);
     var search = el("input", { id: "search", type: "search", placeholder: "Search transcript" });
     var count = el("span", { class: "count" });
-    left.appendChild(el("div", { class: "toolbar" }, [views, search, count]));
+    var jump = el("button", { type: "button", class: "jump", text: "Jump to playing" });
+    left.appendChild(el("div", { class: "toolbar" }, [views, search, count, jump]));
 
     var linesBody = el("div", { id: "lines", class: "body" });
     var textBody = el("div", { id: "text", class: "body hidden" });
@@ -316,18 +465,14 @@ _JS = """\
     left.appendChild(linesBody);
     left.appendChild(textBody);
 
-    var right = el("aside", { class: "pane player" });
-    videoEl = el("video", { controls: true, preload: "metadata" });
-    var now = el("div", { class: "now", text: "Click any line to play from there" });
-    right.appendChild(videoEl);
-    right.appendChild(now);
-
-    app.appendChild(left);
-    app.appendChild(right);
+    var player = buildPlayer("Click any line to play from there");
+    var right = player.right, now = player.now;
+    mountPanes(left, right);
     currentVideo = data.video;
     videoEl.src = data.video; // load the first frame so the player is not empty
 
-    function visibleBody() { return view === "lines" ? linesBody : textBody; }
+    function follow(on) { following = on; jump.classList.toggle("off", !on); }
+
     function activeEl(i) { return view === "lines" ? (lineEls[i] && lineEls[i].row) : (textEls[i] && textEls[i].seg); }
 
     function setActive(i, scroll) {
@@ -374,9 +519,16 @@ _JS = """\
       e.preventDefault();
       play(data.video, parseFloat(node.dataset.s));
       setActive(parseInt(node.dataset.i, 10), false);
+      follow(true); // a chosen line is already in view, so resume following from there
     });
 
-    videoEl.addEventListener("timeupdate", function () { setActive(indexAt(videoEl.currentTime), true); });
+    // Decouple the transcript from playback on a manual scroll (wheel or touch), and re-couple
+    // it from the jump button. A ctrl+wheel is a zoom, not a scroll, so it leaves following on.
+    jump.addEventListener("click", function () { follow(true); if (activeIdx >= 0) scrollToActive(); });
+    left.addEventListener("wheel", function (e) { if (!e.ctrlKey && following) follow(false); });
+    left.addEventListener("touchmove", function () { if (following) follow(false); });
+
+    videoEl.addEventListener("timeupdate", function () { setActive(indexAt(videoEl.currentTime), following); });
 
     // Search. Only the cues whose highlight changes are rewritten each keystroke (the ones
     // that stopped matching are cleared, the current matches are re-marked), so a long
@@ -427,13 +579,9 @@ _JS = """\
     var results = el("div", { id: "results", class: "body" });
     left.appendChild(results);
 
-    var right = el("aside", { class: "pane player" });
-    videoEl = el("video", { controls: true, preload: "metadata" });
-    var now = el("div", { class: "now", text: "Search, or pick a recording" });
-    right.appendChild(videoEl);
-    right.appendChild(now);
-    app.appendChild(left);
-    app.appendChild(right);
+    var player = buildPlayer("Search, or pick a recording");
+    var right = player.right, now = player.now;
+    mountPanes(left, right);
 
     function showList() {
       results.textContent = "";
