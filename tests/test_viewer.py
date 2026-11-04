@@ -214,6 +214,37 @@ def test_video_page_attaches_a_heading_to_the_cue_that_starts_its_section():
     assert data["cues"][1]["h"] == "Part two"
 
 
+def test_video_page_marks_a_subheading_with_its_level():
+    # A level-2 heading cue carries only `h`; a level-3 sub-heading cue also carries `hl: 3`.
+    document = VttDocument(
+        cues=(Segment(0.0, 1.0, "a"), Segment(5.0, 6.0, "b")),
+        headings=(Heading(0.0, "Section", 2), Heading(5.0, "Sub-topic", 3)),
+        title=None,
+    )
+    data = data_of(render_video_page(document, "clip.mp4", "t"))
+    assert data["cues"][0]["h"] == "Section" and "hl" not in data["cues"][0]
+    assert data["cues"][1]["h"] == "Sub-topic" and data["cues"][1]["hl"] == 3
+
+
+def test_full_text_renders_a_subheading_as_a_smaller_nested_h3():
+    page = render_video_page(a_document(), "clip.mp4", "t")
+    script = script_of(page)
+    style = re.search(r"<style>\n(.*?)\n</style>", page, re.DOTALL).group(1)
+    assert "c.hl === 3" in script and 'class: "heading subheading"' in script, "a sub-heading renders as a nested h3"
+    assert ".heading.subheading" in style, "the sub-heading is styled smaller"
+
+
+def test_both_views_render_headings_through_the_level_aware_helper():
+    # Both the line-by-line and the full-text builders must emit headings through headingEl,
+    # so a sub-heading keeps its level in both views and neither hardcodes an <h2>; and the
+    # helper must keep the two-way split (level 3 -> nested h3, else the section h2).
+    script = script_of(render_video_page(a_document(), "clip.mp4", "t"))
+    assert script.count("appendChild(headingEl(c))") == 2, "both views use the level-aware helper"
+    assert "c.hl === 3" in script
+    assert 'el("h3", { class: "heading subheading"' in script
+    assert 'el("h2", { class: "heading"' in script
+
+
 def test_video_page_marks_paragraph_start_cues():
     # A cue whose start is in paragraph_starts carries `p: true`; the others do not. The
     # full-text view opens a new paragraph on it (checked in the script test below).

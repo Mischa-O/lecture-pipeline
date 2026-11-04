@@ -44,6 +44,41 @@ def test_read_vtt_parses_title_and_section_headings():
     assert [c.text for c in document.cues] == ["Hello there.", "Now the core."]
 
 
+def test_read_vtt_parses_subheadings_as_level_3_headings():
+    # `NOTE subheading:` is a level-3 heading, placed like `NOTE heading:` (level 2) on the
+    # next cue; both land in `headings`, distinguished by level.
+    text = (
+        "WEBVTT\n\n"
+        "NOTE heading: Section\n\n"
+        "00:00:00.000 --> 00:00:01.000\ntop\n\n"
+        "NOTE subheading: Sub-topic\n\n"
+        "00:00:05.000 --> 00:00:06.000\nunder\n"
+    )
+    document = read_vtt_from(text)
+    assert [(h.start, h.text, h.level) for h in document.headings] == [
+        (0.0, "Section", 2),
+        (5.0, "Sub-topic", 3),
+    ]
+
+
+def test_read_vtt_resets_heading_level_between_a_subheading_and_a_following_heading():
+    # A level-3 sub-heading must not leak its level onto a later level-2 heading. The following
+    # `NOTE heading:` is glued to its cue (no blank line) — the slip the skill is most likely to
+    # make — so this also pins a glued heading reading at its own level.
+    text = (
+        "WEBVTT\n\n"
+        "NOTE subheading: Sub first\n\n"
+        "00:00:00.000 --> 00:00:01.000\na\n\n"
+        "NOTE heading: Section after\n"
+        "00:00:05.000 --> 00:00:06.000\nb\n"
+    )
+    document = read_vtt_from(text)
+    assert [(h.start, h.text, h.level) for h in document.headings] == [
+        (0.0, "Sub first", 3),
+        (5.0, "Section after", 2),
+    ]
+
+
 def test_read_vtt_accepts_cue_identifiers_short_timestamps_and_settings():
     # A cue id line, the mm:ss.mmm short form, and cue settings after the end time are all
     # tolerated; the text is joined onto one line as render_vtt would have written it.

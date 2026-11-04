@@ -91,10 +91,11 @@ def _relative_url(relative_path: str) -> str:
 
 def _video_cues(document: VttDocument) -> list[dict[str, object]]:
     """The cues as the page's script reads them: start (`s`), end (`e`), text (`t`), the
-    section heading (`h`) on the cue that begins a section, and `p` (true) on a cue that
-    opens a new paragraph in the full-text view. Play-follow and seeking key off start; end
-    is carried only to size the gap that also breaks paragraphs in the full-text view."""
-    heading_at = {heading.start: heading.text for heading in document.headings}
+    section heading (`h`) on the cue that begins a section — with `hl` (3) marking a
+    sub-heading, absent for a level-2 heading — and `p` (true) on a cue that opens a new
+    paragraph in the full-text view. Play-follow and seeking key off start; end is carried
+    only to size the gap that also breaks paragraphs in the full-text view."""
+    heading_at = {heading.start: heading for heading in document.headings}
     paragraph_at = frozenset(document.paragraph_starts)
     cues: list[dict[str, object]] = []
     for cue in document.cues:
@@ -103,8 +104,11 @@ def _video_cues(document: VttDocument) -> list[dict[str, object]]:
             "e": round(cue.end, _CUE_TIME_DECIMALS),
             "t": cue.text,
         }
-        if cue.start in heading_at:
-            item["h"] = heading_at[cue.start]
+        heading = heading_at.get(cue.start)
+        if heading is not None:
+            item["h"] = heading.text
+            if heading.level != 2:
+                item["hl"] = heading.level
         if cue.start in paragraph_at:
             item["p"] = True
         cues.append(item)
@@ -182,6 +186,8 @@ input[type="search"] { flex: 1; min-width: 140px; padding: 7px 10px; font: inher
 .body.hidden { display: none; }
 .heading { font-size: 1.125em; margin: 28px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .heading:first-child { margin-top: 0; }
+/* A sub-heading is subordinate to its section heading. */
+.heading.subheading { font-size: 1em; font-weight: 600; margin: 18px 0 6px; padding-bottom: 0; border-bottom: 0; color: var(--muted); }
 
 .cue { display: flex; gap: 10px; padding: 3px 6px; border-radius: 6px; cursor: pointer; align-items: baseline; }
 .cue:hover { background: var(--accent-bg); }
@@ -569,8 +575,15 @@ _JS = """\
     var linesBody = el("div", { id: "lines", class: "body" });
     var textBody = el("div", { id: "text", class: "body hidden" });
     var para = null;
+    // A heading and a sub-heading both set `c.h`, so both open a new paragraph in the
+    // full-text view.
+    function headingEl(c) {
+      return c.hl === 3
+        ? el("h3", { class: "heading subheading", text: c.h })
+        : el("h2", { class: "heading", text: c.h });
+    }
     cues.forEach(function (c, i) {
-      if (c.h) { linesBody.appendChild(el("h2", { class: "heading", text: c.h })); }
+      if (c.h) { linesBody.appendChild(headingEl(c)); }
       var a = el("a", { class: "ts", href: data.video + "#t=" + c.s, text: clock(c.s) });
       var txt = el("span", { class: "txt", text: c.t });
       var row = el("div", { class: "cue", "data-i": i, "data-s": c.s }, [a, txt]);
@@ -578,7 +591,7 @@ _JS = """\
       lineEls.push({ row: row, txt: txt, text: c.t });
 
       var newPara = i === 0 || c.h || c.p || (c.s - cues[i - 1].e > GAP);
-      if (c.h) textBody.appendChild(el("h2", { class: "heading", text: c.h }));
+      if (c.h) textBody.appendChild(headingEl(c));
       if (newPara || !para) { para = el("p", { class: "para" }); textBody.appendChild(para); }
       var seg = el("span", { class: "seg", "data-i": i, "data-s": c.s, text: c.t + " " });
       para.appendChild(seg);

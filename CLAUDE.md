@@ -114,8 +114,8 @@ that has none (after asking whether to install the model here or on the user's o
 machine), does the cleaning, runs the distill skill for a recording that has a slide deck,
 builds the viewers, and tidies the raw inputs into a `raw/` subfolder. The cleaning is the
 skill's judgment step — it reads the `.vtt`, corrects it, and writes `clip.clean.vtt` (same
-cues, text corrected, with `NOTE title:`/`NOTE heading:`/`NOTE para` markers the viewer shows
-as headings and paragraph breaks) and a readable `clip.md`.
+cues, text corrected, with `NOTE title:`/`NOTE heading:`/`NOTE subheading:`/`NOTE para` markers
+the viewer shows as headings, sub-headings, and paragraph breaks) and a readable `clip.md`.
 
 The `distill-lecture` skill (`.claude/skills/distill-lecture/SKILL.md`) is the second judgment
 step: for a lecture with a slide deck it writes a dense `clip.digest.md` and an annotated deck

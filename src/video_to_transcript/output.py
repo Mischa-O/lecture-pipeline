@@ -142,12 +142,13 @@ def read_vtt(path: Path) -> VttDocument:
     """Parse a WebVTT file into the cues, section headings, and optional title the viewer
     needs. Reads this tool's own output and the subset of WebVTT a hand-made or cleaned file
     uses: a `WEBVTT` header, cues (an optional identifier line, a `-->` timing line, then
-    text lines), and `NOTE` comments. Three `NOTE` forms the cleanup skill writes are read as
-    structure: `NOTE title: <text>` sets the document title, `NOTE heading: <text>` titles
-    the section starting at the next cue, and a valueless `NOTE para` marks the next cue as
-    the start of a new paragraph in the full-text view. Every other block is ignored, as a
+    text lines), and `NOTE` comments. Four `NOTE` forms the cleanup skill writes are read as
+    structure: `NOTE title: <text>` sets the document title, `NOTE heading: <text>` and
+    `NOTE subheading: <text>` title the section (level 2) or sub-section (level 3) starting at
+    the next cue, and a valueless `NOTE para` marks the next cue as the start of a new
+    paragraph in the full-text view. Every other block is ignored, as a
     player ignores it. A block with a `-->` line is a cue even when a `NOTE` marker shares it (a
-    missing blank line), so a heading right above a cue never swallows it; a block whose
+    missing blank line), so a heading in the same block never absorbs the cue; a block whose
     timing line will not parse is skipped, so one malformed cue never loses the rest. Refuses
     a symlinked source, so reading never follows a planted link outside the named directory."""
     _refuse_symlink(path)
@@ -156,16 +157,18 @@ def read_vtt(path: Path) -> VttDocument:
     paragraph_starts: list[float] = []
     title: str | None = None
     pending_heading: str | None = None
+    pending_heading_level = 2
     pending_para = False
 
     def absorb_note(line: str) -> None:
-        nonlocal title, pending_heading, pending_para
+        nonlocal title, pending_heading, pending_heading_level, pending_para
         label, _, value = line[len("NOTE"):].partition(":")
         key = label.strip().lower()
         if key == "title":
             title = value.strip() or title
-        elif key == "heading":
+        elif key in ("heading", "subheading"):
             pending_heading = value.strip() or None
+            pending_heading_level = 2 if key == "heading" else 3
         elif key == "para":
             # A valueless marker (no colon): the next cue opens a paragraph.
             pending_para = True
@@ -190,7 +193,7 @@ def read_vtt(path: Path) -> VttDocument:
         if not text:
             continue
         if pending_heading is not None:
-            headings.append(Heading(start=start, text=pending_heading))
+            headings.append(Heading(start=start, text=pending_heading, level=pending_heading_level))
             pending_heading = None
         if pending_para:
             paragraph_starts.append(start)

@@ -84,7 +84,8 @@ The `.vtt` is a faithful but raw transcript. This repo includes a Claude skill,
 stage each file is at and does what is left: it transcribes a file that has none (asking
 first whether to install the model here or give you the command for your own machine),
 corrects the transcript (misheard words fixed from context, punctuation and paragraphs
-restored, headings added — written to `clip.clean.vtt` and a readable `clip.md`), and
+restored, headings and sub-headings added — written to `clip.clean.vtt` and a
+`clip.md`), and
 builds the viewer. Where a recording has a slide deck beside it (`clip.pdf`), it also
 **distills the lecture**: a dense `clip.digest.md` you can read instead of watching, and
 `clip.annotated.pdf` — the slides with a notes page of what the lecturer said after each one.

@@ -232,11 +232,12 @@ data block, and the script writes that text to the page only as text, never as m
 A **per-recording page** shows the player beside the transcript, and:
 
 - A **line-by-line** view (one cue per row, with a timestamp) and a **full-text** view
-  (cues flowed into paragraphs — broken at a `NOTE para` marker, at a section heading, or at
+  (cues flowed into paragraphs — broken at a `NOTE para` marker, at a heading or sub-heading, or at
   the larger gaps between cues), toggled by a button. In both, clicking any line or sentence
   seeks the player to that moment.
-- Section **headings** shown in place, read from `NOTE heading:` markers in the transcript,
-  and the document title from a `NOTE title:` marker.
+- Section **headings** and nested **sub-headings** shown in place, read from `NOTE heading:`
+  and `NOTE subheading:` markers in the transcript, and the document title from a `NOTE title:`
+  marker.
 - **Play-follow**: the cue playing now is highlighted. The transcript scrolls to keep it
   centered until you scroll the transcript yourself, which decouples the two so you can read
   ahead or behind; a **Jump to playing** button lights up, and clicking it re-couples them
@@ -395,8 +396,9 @@ the video and audio in place so the viewer still finds them.
 
 The cleaning is the skill's own judgment step. It reads a recording's `.vtt` and writes two
 files: `clip.clean.vtt`, the same cues with the text corrected and the title, section
-headings, and paragraph breaks carried as `NOTE title:`, `NOTE heading:`, and `NOTE para`
-markers (so the viewer can show them), and `clip.md`, a readable document — misheard words
+headings and sub-headings, and paragraph breaks carried as `NOTE title:`, `NOTE heading:`,
+`NOTE subheading:`, and `NOTE para` markers (so the viewer can show them), and `clip.md`, a
+readable document — misheard words
 corrected from context; punctuation, paragraphs, and line breaks restored; topic headings
 added; and filler removed, while keeping what the speaker actually said. The distilling is a
 second judgment step, in the `distill-lecture` skill: from the deck's per-slide text and the

@@ -27,10 +27,12 @@ class Transcript:
 @dataclass(frozen=True)
 class Heading:
     """A section title the cleanup skill placed at a point in time, so the viewer can show
-    it above the cue that starts the section. `start` is that cue's start in seconds."""
+    it above the cue that starts the section. `start` is that cue's start in seconds; `level`
+    is 2 for a `NOTE heading:` section title and 3 for a `NOTE subheading:` within a section."""
 
     start: float
     text: str
+    level: int = 2
 
 
 @dataclass(frozen=True)

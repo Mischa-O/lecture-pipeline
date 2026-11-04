@@ -253,8 +253,8 @@ recorded so it is not mistaken for missing work:
   later stages are the `transcript-pipeline` Claude skill
   (`.claude/skills/transcript-pipeline/`), renamed from `transcript-cleanup`
   (History: 2026-10-viewer-pipeline). It detects each file's stage and does only what is
-  left: it corrects the transcript (writing `clip.clean.vtt` with time-anchored
-  `NOTE title:`/`NOTE heading:`/`NOTE para` markers, plus a readable `clip.md`), runs the
+  left: it corrects the transcript (writing `clip.clean.vtt` with time-anchored `NOTE`
+  markers — the set is `SPEC.md`'s, not enumerated here — plus a readable `clip.md`), runs the
   `distill-lecture` skill where a deck exists, and builds the viewers. The distill judgment
   (what the lecturer said, condensed) lives in the `distill-lecture` skill; the deterministic
   slide-deck work it drives is the `slides`/`slides_cli` parts (`transcript-slides`). The

@@ -91,9 +91,9 @@ so the right correction is usually clear from the surrounding sentences.
 4. **Paragraph it** — group sentences by topic; a long gap between cues usually marks a
    break. Mark each paragraph start with a `NOTE para` in `clip.clean.vtt` (below), so the
    viewer breaks the full text into paragraphs instead of one block.
-5. **Add headings where they help** — give a transcript that moves through distinct topics
-   a title and short subheadings that label each topic. A short, single-topic transcript
-   needs none.
+5. **Add headings where they help** — give a transcript that moves through distinct topics a
+   title and short section headings. Within a section that covers distinct sub-topics, add
+   sub-headings under its heading. A short, single-topic transcript needs none.
 6. **Remove filler and false starts** — an "um", a repeated word, or a restarted sentence,
    when removing them does not change the meaning.
 
@@ -115,13 +115,16 @@ so the right correction is usually clear from the surrounding sentences.
   - `NOTE title: <the document title>` once, near the top (the `# Title` from the Markdown).
   - `NOTE heading: <section title>` right **before the cue where that section starts** (one
     per `##` heading). The viewer places the heading above that cue in time.
+  - `NOTE subheading: <sub-topic title>` the same way for a sub-section within a section (one
+    per `###` heading). The viewer shows it smaller, nested under its heading. Only inside a
+    section — never before the first `NOTE heading:`, so a sub-heading always has a parent.
   - `NOTE para` (no value) right **before the cue that starts a new paragraph**, at the
     logical breaks you made in the Markdown. The viewer opens a new paragraph there in its
-    full-text view. A cue that starts a section needs only its `NOTE heading:`, which already
-    begins a paragraph.
-  Use the same headings and paragraph breaks as the Markdown, so the two agree.
-- **`clip.md`** — the corrected transcript as a readable Markdown document, with the same
-  headings and no timestamps.
+    full-text view. A cue that starts a section or sub-section needs only its `NOTE heading:`
+    or `NOTE subheading:`, which already begins a paragraph.
+  Use the same headings, sub-headings, and paragraph breaks as the Markdown, so the two agree.
+- **`clip.md`** — the corrected transcript as a Markdown document, with the same headings and
+  sub-headings (as `##` and `###`) and no timestamps.
 
 An example `clip.clean.vtt`:
 
@@ -140,10 +143,15 @@ NOTE heading: Memoization
 00:04:12.300 --> 00:04:17.010
 The idea is to store each subproblem's answer the first time we compute it.
 
-NOTE para
+NOTE subheading: Top-down vs bottom-up
 
 00:05:30.000 --> 00:05:36.500
-Once a subproblem is solved, every later call just reads the stored answer.
+Top-down recurses and caches; bottom-up fills a table in order.
+
+NOTE para
+
+00:06:10.000 --> 00:06:15.000
+Either way, each subproblem is solved once.
 ```
 
 ### Doing many lectures (optional)
