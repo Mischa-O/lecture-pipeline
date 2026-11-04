@@ -4,20 +4,25 @@ Guidance for Claude Code working in this repository.
 
 ## What this repo is
 
-`video-to-transcript` turns videos and audio recordings into transcripts and an
-interactive viewer. Two command-line tools and one Claude skill form a pipeline:
+`video-to-transcript` turns videos and audio recordings into transcripts, readable notes,
+and an interactive viewer. Three command-line tools and two Claude skills form a pipeline:
 
 - `video-to-transcript` transcribes each media file locally with faster-whisper and writes
   a `.vtt` (WebVTT) beside it, with segment timestamps and text.
 - The `transcript-pipeline` skill drives the whole flow and does the cleaning: it corrects
   the transcript, restores punctuation, paragraphs, and headings, and writes a cleaned
-  `.clean.vtt` and a readable `.md`.
+  `.clean.vtt` and a readable `.md`; it then runs the distill skill where a deck exists,
+  builds the viewers, and tidies raw inputs into a `raw/` subfolder.
+- The `distill-lecture` skill turns a lecture's slide deck (`clip.pdf`) and cleaned transcript
+  into a dense `clip.digest.md` and an annotated deck `clip.annotated.pdf`.
+- `transcript-slides` reads a deck's per-slide text and writes the annotated deck; the distill
+  skill drives it.
 - `transcript-viewer` builds a self-contained `.html` viewer (player plus transcript) for
   each recording and one searchable `index.html` overview per folder.
 
 Recordings are processed under `workspace/` (git-ignored, kept by `workspace/.gitkeep`).
 
-`SPEC.md` is the full contract for both tools. Read it before changing behavior.
+`SPEC.md` is the full contract for the tools. Read it before changing behavior.
 
 ## Commits
 
@@ -106,10 +111,17 @@ rebuilt every run, so a new recording appears in it without `--force`. See `SPEC
 The `transcript-pipeline` skill (`.claude/skills/transcript-pipeline/SKILL.md`) runs the
 whole flow over `workspace/`: it works out which stage each file is at, transcribes a file
 that has none (after asking whether to install the model here or on the user's own
-machine), does the cleaning, and builds the viewers. The cleaning is the skill's judgment
-step — it reads the `.vtt`, corrects it, and writes `clip.clean.vtt` (same cues, text
-corrected, with `NOTE title:`/`NOTE heading:` markers the viewer shows as headings) and a
-readable `clip.md`.
+machine), does the cleaning, runs the distill skill for a recording that has a slide deck,
+builds the viewers, and tidies the raw inputs into a `raw/` subfolder. The cleaning is the
+skill's judgment step — it reads the `.vtt`, corrects it, and writes `clip.clean.vtt` (same
+cues, text corrected, with `NOTE title:`/`NOTE heading:`/`NOTE para` markers the viewer shows
+as headings and paragraph breaks) and a readable `clip.md`.
+
+The `distill-lecture` skill (`.claude/skills/distill-lecture/SKILL.md`) is the second judgment
+step: for a lecture with a slide deck it writes a dense `clip.digest.md` and an annotated deck
+`clip.annotated.pdf`, driving the `transcript-slides` command to read the deck's text and
+assemble the PDF. The pipeline runs it by default, unless the user asks for only the HTML with
+the cleaned transcript.
 
 ## Tests
 
@@ -124,8 +136,9 @@ tool on a real clip, not mocked.
 ## Conventions
 
 - Python, `src/` layout, package `video_to_transcript`. Keep the layers separate — SPEC.md's
-  "Keep the layers separate" lists each part. The rule that binds them: the two CLI entry
-  points (`cli`, `viewer_cli`) own every message the user reads, and nothing imports a CLI.
+  "Keep the layers separate" lists each part. The rule that binds them: the three CLI entry
+  points (`cli`, `viewer_cli`, `slides_cli`) own every message the user reads, and nothing
+  imports a CLI.
 - No system-`ffmpeg` check anywhere. PyAV provides the decoder; a check for a system
   binary would reject a working machine.
 - Fail with one plain line that names what is missing and the fix, never a traceback.

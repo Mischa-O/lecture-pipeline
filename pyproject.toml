@@ -12,11 +12,22 @@ requires-python = ">=3.10,<3.14"
 # faster-whisper is capped below the next major because the language check reads its
 # private _LANGUAGE_CODES, which a major version may move (uv.lock pins the exact build).
 # tqdm draws the transcription progress bar (on stderr, only when it is a terminal).
-dependencies = ["faster-whisper>=1.0,<2", "av>=11,<14.3", "tqdm>=4"]
+# pypdf reads a lecture deck's per-slide text and merges the annotated PDF; reportlab renders
+# the notes pages. Both are pure-Python wheels (no system libraries), used only by `slides`.
+# Each is pinned to its current major, capped below the next one that could move the API the
+# slide annotator uses (uv.lock pins the exact build), as faster-whisper is above.
+dependencies = [
+    "faster-whisper>=1.0,<2",
+    "av>=11,<14.3",
+    "tqdm>=4",
+    "pypdf>=6,<7",
+    "reportlab>=5,<6",
+]
 
 [project.scripts]
 video-to-transcript = "video_to_transcript.cli:main"
 transcript-viewer = "video_to_transcript.viewer_cli:main"
+transcript-slides = "video_to_transcript.slides_cli:main"
 
 [build-system]
 requires = ["hatchling"]

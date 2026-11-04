@@ -78,7 +78,9 @@ def test_recording_page_wires_its_controls():
     # Picture-in-picture: a button left of the speeds (controlEls before the rates) and the m/p
     # keys, standard API plus the Safari presentation-mode fallback, shown only where a
     # scriptable PiP exists (the pipOk guard, not an always-on dead button in Firefox).
-    assert 'class: "ctl pip"' in script and 'text: "PiP"' in script, "picture-in-picture button"
+    assert 'class: "ctl pip"' in script and "pipBtn.appendChild(pipIcon())" in script, "picture-in-picture icon button"
+    assert '"aria-label": "Picture-in-picture"' in script, "the icon button keeps an accessible label"
+    assert 'svg("svg"' in script and "createElementNS" in script, "the glyph is built as SVG through the DOM, not an HTML string"
     assert "controlEls.concat(speedBtns)" in script, "PiP sits left of the speed buttons"
     assert 'e.key === "m"' in script and 'e.key === "p"' in script, "m/p open picture-in-picture"
     assert "requestPictureInPicture" in script and "webkitSetPresentationMode" in script, "PiP standard API + Safari fallback"
@@ -127,6 +129,28 @@ def test_recording_page_wires_its_controls():
     # pick and (with the time) on a search hit.
     assert script.count('class: "now"') == 1, "only the overview keeps a status line"
     assert script.count("now.textContent = v.title") == 2, "the overview updates its line on a pick and a search hit"
+
+
+def test_cmd_or_ctrl_k_focuses_the_search_box():
+    # The one modifier shortcut, handled before the modifier-yield guard (the deliberate
+    # exception), focusing and selecting the search box so a query replaces the old one.
+    script = script_of(render_video_page(a_document(), "clip.mp4", "t"))
+    assert '(e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "k"' in script, "Cmd/Ctrl+K is the modifier exception"
+    assert 'document.getElementById("search")' in script and "box.focus(); box.select()" in script, "it focuses and selects the box"
+    # It sits above the modifier-yield, so the yield does not eat it.
+    assert script.index("(e.metaKey || e.ctrlKey) && !e.altKey") < script.index("if (e.metaKey || e.ctrlKey || e.altKey) return;")
+
+
+def test_shortcuts_help_button_and_popover():
+    page = render_video_page(a_document(), "clip.mp4", "t")
+    script = script_of(page)
+    style = re.search(r"<style>\n(.*?)\n</style>", page, re.DOTALL).group(1)
+    assert 'class: "help"' in script and 'text: "?"' in script, "a ? button in the toolbar"
+    assert "help-panel" in script and ".help-panel" in style, "a popover, styled"
+    assert 'e.key === "?"' in script, "the ? key also toggles the popover"
+    assert 'if (pipOk) SHORTCUTS.push(["M / P"' in script, "the picture-in-picture row shows only where pipOk holds"
+    assert 'if (e.key === "Escape") { setHelp(false)' in script, "Escape closes the popover"
+    assert "function blurOnEscape" in script and "blurOnEscape(search)" in script, "Escape blurs a focused search box"
 
 
 def test_both_pages_build_their_player_through_the_shared_helper():
@@ -188,6 +212,27 @@ def test_video_page_attaches_a_heading_to_the_cue_that_starts_its_section():
     data = data_of(render_video_page(a_document(), "clip.mp4", "My Talk"))
     assert "h" not in data["cues"][0]
     assert data["cues"][1]["h"] == "Part two"
+
+
+def test_video_page_marks_paragraph_start_cues():
+    # A cue whose start is in paragraph_starts carries `p: true`; the others do not. The
+    # full-text view opens a new paragraph on it (checked in the script test below).
+    document = VttDocument(
+        cues=(Segment(0.0, 1.0, "a"), Segment(1.2, 2.0, "b"), Segment(2.1, 3.0, "c")),
+        headings=(),
+        title=None,
+        paragraph_starts=(2.1,),
+    )
+    data = data_of(render_video_page(document, "clip.mp4", "t"))
+    assert "p" not in data["cues"][0] and "p" not in data["cues"][1]
+    assert data["cues"][2]["p"] is True
+
+
+def test_full_text_opens_a_paragraph_on_a_marked_cue():
+    # The full-text builder starts a new paragraph on a NOTE-para cue (`c.p`), alongside the
+    # existing heading and silence-gap triggers.
+    script = script_of(render_video_page(a_document(), "clip.mp4", "t"))
+    assert "i === 0 || c.h || c.p || (c.s - cues[i - 1].e > GAP)" in script
 
 
 def test_video_page_escapes_untrusted_text_so_it_cannot_break_out_or_inject():

@@ -81,8 +81,8 @@ def _run(args: argparse.Namespace) -> None:
                 raise TranscriptError(f"{item} has no transcript yet; transcribe and clean it first.")
             document = read_vtt(source)
             # In a folder, --title names the overview, not every recording, so each page
-            # keeps its own title; a single named file is the page --title refers to.
-            page_title = (args.title if not is_folder else None) or document.title or item.stem
+            # keeps its own title; a single named file passed with --title uses it verbatim.
+            page_title = args.title if (not is_folder and args.title) else _display_title(item, document)
             _build_video_page(item, document, args.force, page_title)
             if is_folder:
                 # Append only after the page is built, so a page whose write failed is not
@@ -107,6 +107,14 @@ def _run(args: argparse.Namespace) -> None:
 
     if failures:
         raise TranscriptError(f"{failures} viewer(s) could not be built; see above.")
+
+
+def _display_title(media: Path, document: VttDocument) -> str:
+    """The recording's heading: its filename stem, and — when the cleaned transcript carries a
+    `NOTE title:` — the stem, a colon, then that title (`Lecture05: ARM CCA…`), so a page and
+    its overview entry name both the file and its subject. A recording with no cleaned title
+    shows its stem alone. The viewer renders the string as given; the prefix is decided here."""
+    return f"{media.stem}: {document.title}" if document.title else media.stem
 
 
 def _build_video_page(media: Path, document: VttDocument, force: bool, title: str) -> None:
@@ -134,7 +142,7 @@ def _collection_entry(root: Path, media: Path, document: VttDocument) -> Collect
     relative to the overview (which sits at `root`), using forward slashes so the links work
     from a browser on any operating system."""
     return CollectionEntry(
-        title=document.title or media.stem,
+        title=_display_title(media, document),
         video=media.relative_to(root).as_posix(),
         page=viewer_path(media).relative_to(root).as_posix(),
         document=document,

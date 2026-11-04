@@ -90,10 +90,12 @@ def _relative_url(relative_path: str) -> str:
 
 
 def _video_cues(document: VttDocument) -> list[dict[str, object]]:
-    """The cues as the page's script reads them: start (`s`), end (`e`), text (`t`), and the
-    section heading (`h`) on the cue that begins a section. Play-follow and seeking key off
-    start; end is carried only to size the gap that breaks paragraphs in the full-text view."""
+    """The cues as the page's script reads them: start (`s`), end (`e`), text (`t`), the
+    section heading (`h`) on the cue that begins a section, and `p` (true) on a cue that
+    opens a new paragraph in the full-text view. Play-follow and seeking key off start; end
+    is carried only to size the gap that also breaks paragraphs in the full-text view."""
     heading_at = {heading.start: heading.text for heading in document.headings}
+    paragraph_at = frozenset(document.paragraph_starts)
     cues: list[dict[str, object]] = []
     for cue in document.cues:
         item: dict[str, object] = {
@@ -103,6 +105,8 @@ def _video_cues(document: VttDocument) -> list[dict[str, object]]:
         }
         if cue.start in heading_at:
             item["h"] = heading_at[cue.start]
+        if cue.start in paragraph_at:
+            item["p"] = True
         cues.append(item)
     return cues
 
@@ -161,6 +165,20 @@ input[type="search"] { flex: 1; min-width: 140px; padding: 7px 10px; font: inher
   color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
 .count { color: var(--muted); font-size: 13px; white-space: nowrap; }
 
+/* The "?" shortcuts button and the popover it toggles. The popover is absolutely placed
+   against the sticky toolbar (its positioned ancestor), dropping below the button's side. */
+.help { flex: none; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--card); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.help:hover { border-color: var(--accent); color: var(--accent); }
+.help-panel { position: absolute; top: 100%; right: 0; margin-top: 6px; z-index: 3; min-width: 224px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); }
+.help-panel.hidden { display: none; }
+.help-title { font-weight: 600; margin-bottom: 8px; }
+.help-row { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; }
+.help-row kbd { flex: none; font: inherit; font-size: 0.85em; color: var(--accent); background: var(--accent-bg);
+  border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+
 .body.hidden { display: none; }
 .heading { font-size: 1.125em; margin: 28px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .heading:first-child { margin-top: 0; }
@@ -190,6 +208,8 @@ video { width: 100%; max-height: calc(100vh - 170px); background: #000; border-r
 .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .ctl { border: 1px solid var(--border); background: var(--card); color: var(--text);
   border-radius: 6px; padding: 6px 12px; font: inherit; font-size: 15px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.ctl.pip { display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; }
+.ctl.pip svg { display: block; }
 
 /* The draggable divider between the panes; it is the grid's middle column. */
 .splitter { background: var(--border); cursor: col-resize; }
@@ -247,7 +267,8 @@ _JS = """\
       if (k === "class") n.className = props[k];
       else if (k === "text") n.textContent = props[k];
       else if (k === "html") throw new Error("no html");
-      else if (k.indexOf("data-") === 0 || k === "href" || k === "type" || k === "placeholder")
+      else if (k.indexOf("data-") === 0 || k.indexOf("aria-") === 0 || k === "href" ||
+               k === "type" || k === "placeholder" || k === "title" || k === "role")
         n.setAttribute(k, props[k]);
       else n[k] = props[k];
     }
@@ -255,6 +276,30 @@ _JS = """\
       n.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
     });
     return n;
+  }
+
+  // An SVG element built from trusted constant attributes only (see the untrusted-input
+  // rule: a new DOM sink takes numbers/constants, never transcript text or a filename).
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  function svg(tag, attrs, kids) {
+    var n = document.createElementNS(SVG_NS, tag);
+    if (attrs) for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (kids) kids.forEach(function (c) { n.appendChild(c); });
+    return n;
+  }
+
+  // The picture-in-picture glyph: an outer screen with an inset in its corner.
+  function pipIcon() {
+    return svg("svg", { viewBox: "0 0 24 24", width: "18", height: "18", "aria-hidden": "true", focusable: "false", fill: "none" }, [
+      svg("rect", { x: "2", y: "4", width: "20", height: "16", rx: "2", stroke: "currentColor", "stroke-width": "2" }),
+      svg("rect", { x: "12", y: "11", width: "8", height: "6", rx: "1", fill: "currentColor" })
+    ]);
+  }
+
+  // Esc blurs a focused search box — the counterpart to Cmd/Ctrl+K, which focuses it. Wired on
+  // the input itself because the page-global keydown yields to a focused field before acting.
+  function blurOnEscape(input) {
+    input.addEventListener("keydown", function (e) { if (e.key === "Escape") input.blur(); });
   }
 
   // Replace a node's content with `text`, wrapping each case-insensitive occurrence of
@@ -323,7 +368,8 @@ _JS = """\
       (typeof videoEl.webkitSupportsPresentationMode === "function" && videoEl.webkitSupportsPresentationMode("picture-in-picture"));
     var controlEls = [];
     if (pipOk) {
-      var pipBtn = el("button", { type: "button", class: "ctl pip", text: "PiP", title: "Picture-in-picture" });
+      var pipBtn = el("button", { type: "button", class: "ctl pip", title: "Picture-in-picture", "aria-label": "Picture-in-picture" });
+      pipBtn.appendChild(pipIcon());
       pipBtn.addEventListener("click", togglePip);
       controlEls.push(pipBtn);
     }
@@ -343,6 +389,27 @@ _JS = """\
       if (b) setRate(parseFloat(b.dataset.r));
     });
     setRate(1);
+
+    // Shortcuts help: a "?" button that toggles a popover listing the keys. Its rows mirror
+    // the shortcuts wired in the keydown listener below; the picture-in-picture row shows only
+    // where pipOk holds, the same gate as the button and its m/p keys.
+    var SHORTCUTS = [["Space", "Play / pause"], ["\\u2190 / \\u2192", "Back / forward 5s"], ["F", "Fullscreen"]];
+    if (pipOk) SHORTCUTS.push(["M / P", "Picture-in-picture"]);
+    SHORTCUTS.push(["1 \\u2013 5", "Playback speed"], ["\\u2318 / Ctrl + K", "Search"], ["Ctrl + scroll", "Zoom text"], ["?", "This help"]);
+    var helpBtn = el("button", { type: "button", class: "help", title: "Keyboard shortcuts", "aria-label": "Keyboard shortcuts", "aria-expanded": "false", "aria-controls": "shortcuts-help", text: "?" });
+    var helpPanel = el("div", { class: "help-panel hidden", id: "shortcuts-help" },
+      [el("div", { class: "help-title", text: "Keyboard shortcuts" })].concat(SHORTCUTS.map(function (s) {
+        return el("div", { class: "help-row" }, [el("kbd", { text: s[0] }), el("span", { text: s[1] })]);
+      })));
+    function setHelp(open) {
+      helpPanel.classList.toggle("hidden", !open);
+      helpBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    helpBtn.addEventListener("click", function (e) { e.stopPropagation(); setHelp(helpPanel.classList.contains("hidden")); });
+    // A click anywhere outside the open popover (and not on its button) closes it.
+    document.addEventListener("click", function (e) {
+      if (!helpPanel.classList.contains("hidden") && !helpPanel.contains(e.target) && e.target !== helpBtn) setHelp(false);
+    });
 
     function toggleFullscreen() {
       if (document.fullscreenElement || document.webkitFullscreenElement) {
@@ -374,7 +441,17 @@ _JS = """\
     document.addEventListener("keydown", function (e) {
       var a = document.activeElement;
       if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
+      // Cmd/Ctrl+K focuses the search box. A deliberate modifier shortcut, so it is handled
+      // before the modifier-yield below (the one exception to that guard).
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        var box = document.getElementById("search");
+        if (box) { box.focus(); box.select(); }
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape") { setHelp(false); return; }
+      if (e.key === "?") { e.preventDefault(); setHelp(helpPanel.classList.contains("hidden")); return; }
       if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFullscreen(); return; }
       // The m/p keys mirror the PiP button, so they act only where it is shown.
       if (pipOk && (e.key === "m" || e.key === "M" || e.key === "p" || e.key === "P")) { e.preventDefault(); togglePip(); return; }
@@ -392,7 +469,7 @@ _JS = """\
       if (d >= 1 && d <= RATES.length) { e.preventDefault(); setRate(RATES[d - 1]); }
     });
 
-    return { right: right, controls: controls };
+    return { right: right, controls: controls, helpBtn: helpBtn, helpPanel: helpPanel };
   }
 
   // Pane-size limits. Keep equal to #app's grid-template-columns in the CSS (left minmax 320,
@@ -483,9 +560,11 @@ _JS = """\
     var btnText = el("button", { type: "button", text: "Full text", "data-view": "text" });
     var views = el("div", { class: "views" }, [btnLines, btnText]);
     var search = el("input", { id: "search", type: "search", placeholder: "Search transcript" });
+    blurOnEscape(search);
     var count = el("span", { class: "count" });
     var jumpTop = el("button", { type: "button", class: "jump", text: "Jump to playing" });
-    left.appendChild(el("div", { class: "toolbar" }, [views, search, count, jumpTop]));
+    var toolbar = el("div", { class: "toolbar" }, [views, search, count, jumpTop]);
+    left.appendChild(toolbar);
 
     var linesBody = el("div", { id: "lines", class: "body" });
     var textBody = el("div", { id: "text", class: "body hidden" });
@@ -498,7 +577,7 @@ _JS = """\
       linesBody.appendChild(row);
       lineEls.push({ row: row, txt: txt, text: c.t });
 
-      var newPara = i === 0 || c.h || (c.s - cues[i - 1].e > GAP);
+      var newPara = i === 0 || c.h || c.p || (c.s - cues[i - 1].e > GAP);
       if (c.h) textBody.appendChild(el("h2", { class: "heading", text: c.h }));
       if (newPara || !para) { para = el("p", { class: "para" }); textBody.appendChild(para); }
       var seg = el("span", { class: "seg", "data-i": i, "data-s": c.s, text: c.t + " " });
@@ -512,6 +591,8 @@ _JS = """\
 
     var player = buildPlayer();
     var right = player.right;
+    toolbar.appendChild(player.helpBtn);
+    toolbar.appendChild(player.helpPanel);
     var jumpPlayer = el("button", { type: "button", class: "jump", text: "Jump to playing" });
     player.controls.appendChild(jumpPlayer);
     mountPanes(left, right);
@@ -627,13 +708,17 @@ _JS = """\
     var left = el("main", { id: "left", class: "pane" });
     left.appendChild(el("h1", { text: data.title }));
     var search = el("input", { id: "search", type: "search", placeholder: "Search all videos" });
+    blurOnEscape(search);
     var count = el("span", { class: "count" });
-    left.appendChild(el("div", { class: "toolbar" }, [search, count]));
+    var toolbar = el("div", { class: "toolbar" }, [search, count]);
+    left.appendChild(toolbar);
     var results = el("div", { id: "results", class: "body" });
     left.appendChild(results);
 
     var player = buildPlayer();
     var right = player.right;
+    toolbar.appendChild(player.helpBtn);
+    toolbar.appendChild(player.helpPanel);
     // The overview keeps a status line: its one shared player plays any recording, so it names
     // the recording a pick started (a search hit also shows the time).
     var now = el("div", { class: "now", text: "Search, or pick a recording" });

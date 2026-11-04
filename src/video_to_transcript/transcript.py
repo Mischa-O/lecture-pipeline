@@ -36,9 +36,11 @@ class Heading:
 @dataclass(frozen=True)
 class VttDocument:
     """A parsed WebVTT file as the viewer reads it: the cues in order, the section headings
-    the cleanup skill left in `NOTE` blocks, and an optional document title from a
-    `NOTE title:` block. A raw (uncleaned) transcript simply has no headings and no title."""
+    the cleanup skill left in `NOTE` blocks, an optional document title from a `NOTE title:`
+    block, and the start times of cues that open a new paragraph (from `NOTE para` markers).
+    A raw (uncleaned) transcript simply has no headings, title, or paragraph marks."""
 
     cues: tuple[Segment, ...]
     headings: tuple[Heading, ...]
     title: str | None
+    paragraph_starts: tuple[float, ...] = ()

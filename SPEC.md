@@ -1,12 +1,16 @@
 # video-to-transcript — specification
 
-Tooling that turns videos and audio recordings into transcripts and an interactive viewer.
-Two command-line tools and one Claude skill form a pipeline:
+Tooling that turns videos and audio recordings into transcripts, readable notes, and an
+interactive viewer. Three command-line tools and two Claude skills form a pipeline:
 
 - `video-to-transcript` transcribes a media file (or a directory of them) and writes a
   `.vtt` (WebVTT: the spoken text with timestamps) next to each source.
-- The `transcript-pipeline` skill drives the flow and does the cleaning, producing a
-  corrected `.clean.vtt` and a readable `.md`.
+- The `transcript-pipeline` skill drives the flow: it does the cleaning (a corrected
+  `.clean.vtt` and a readable `.md`), runs the distill skill where a deck exists, builds the
+  viewers, and tidies raw inputs.
+- The `distill-lecture` skill turns a lecture's slide deck and cleaned transcript into a dense
+  `.digest.md` and an annotated-deck `.annotated.pdf`.
+- `transcript-slides` reads a deck's per-slide text and writes the annotated deck.
 - `transcript-viewer` builds a self-contained `.html` viewer (a player beside the
   transcript) for each recording and one searchable overview per folder.
 
@@ -24,9 +28,15 @@ In scope:
 - Skipping inputs that already have output, with a flag to force redo.
 - A second CLI, `transcript-viewer`, that builds a self-contained HTML viewer from a
   transcript: a per-recording page, and one searchable overview page per folder.
+- A third CLI, `transcript-slides`, that reads a lecture deck's per-slide text and writes the
+  deck with a notes page after each slide (the annotated deck).
 - An in-repo Claude skill, `transcript-pipeline`, that drives the flow over the `workspace/`
   folder and does the cleaning — correcting a transcript and turning it into a readable
-  Markdown document (punctuation and paragraphs restored, headings added where they help).
+  Markdown document (punctuation and paragraphs restored, headings added where they help) —
+  then runs the distill skill where a deck exists, builds the viewers, and tidies raw inputs.
+- An in-repo Claude skill, `distill-lecture`, that turns a lecture's deck and cleaned
+  transcript into a dense readable digest (`.digest.md`) and the annotated deck
+  (`.annotated.pdf`).
 
 Out of scope (named so a reviewer can hold the build to it):
 
@@ -52,6 +62,9 @@ later corrects.
   capped (see the note in `pyproject.toml`): faster-whisper calls a PyAV argument that a
   later PyAV removed.
 - `tqdm`, which draws the transcription progress bar.
+- `pypdf` and `reportlab`, used only by the slide tools: `pypdf` reads a lecture deck's
+  per-slide text and merges the annotated deck, and `reportlab` renders the notes pages. Both
+  are pure-Python wheels and need no system libraries.
 
 A separate system `ffmpeg` binary is **not** required. faster-whisper decodes audio
 through PyAV, whose pip wheel bundles the ffmpeg libraries; PyAV reads the audio track
@@ -181,7 +194,7 @@ Also runnable as a console script installed by `uv sync`.
 |---|---|---|
 | `<path>` | — | A media file, or a folder of recordings searched recursively. Required. |
 | `--force` | off | Rebuild a viewer even when its `.html` already exists. |
-| `--title` | — | The page heading. Defaults to the recording's or folder's name. |
+| `--title` | — | A folder's overview heading; a single file's page heading, used verbatim. Otherwise titles default as described below. |
 
 It builds the viewer from the transcript beside each recording: `clip.clean.vtt` when it
 exists (so the viewer shows the cleaned text and its headings), otherwise the raw
@@ -194,6 +207,12 @@ exists (so the viewer shows the cleaned text and its headings), otherwise the ra
   recording in the folder. A recording's page is skipped when its `.html` already exists
   unless `--force`; the overview is rebuilt every run, so a newly added recording appears in
   it without `--force`. A folder with no transcripts is an error.
+
+Each page and each overview entry is titled `<stem>: <title>` — the recording's filename stem,
+then the title from its cleaned transcript's `NOTE title:` — so it names both the file and its
+subject (`Lecture05: Trusted Execution for Accelerators`). A recording with no cleaned title
+shows its stem alone. A single file built with `--title` uses that heading verbatim, with no
+stem prefix; for a folder, `--title` names only the overview.
 
 It reuses the transcription tool's media discovery, skip-by-existence, and same-stem
 collision rules, and the same failure discipline: one plain line naming what is wrong,
@@ -213,8 +232,9 @@ data block, and the script writes that text to the page only as text, never as m
 A **per-recording page** shows the player beside the transcript, and:
 
 - A **line-by-line** view (one cue per row, with a timestamp) and a **full-text** view
-  (cues flowed into paragraphs, broken at the larger gaps between cues), toggled by a
-  button. In both, clicking any line or sentence seeks the player to that moment.
+  (cues flowed into paragraphs — broken at a `NOTE para` marker, at a section heading, or at
+  the larger gaps between cues), toggled by a button. In both, clicking any line or sentence
+  seeks the player to that moment.
 - Section **headings** shown in place, read from `NOTE heading:` markers in the transcript,
   and the document title from a `NOTE title:` marker.
 - **Play-follow**: the cue playing now is highlighted. The transcript scrolls to keep it
@@ -239,16 +259,54 @@ Both pages share these player and reading controls:
 - **Play/pause** with the space bar, and **seek** back or forward 5 seconds with the Left and
   Right arrow keys — from anywhere on the page, not only the focused video.
 - **Fullscreen** the video with the `f` key (as well as the player's own control).
-- **Picture-in-picture**: a button left of the speed buttons, and the `m` or `p` key, open the
-  video in a floating window. Shown only where the browser supports it.
+- **Picture-in-picture**: an icon button left of the speed buttons, and the `m` or `p` key,
+  open the video in a floating window. Shown only where the browser supports it.
+- **Search focus**: `Cmd+K` (`Ctrl+K` on Windows and Linux) focuses and selects the search
+  box; `Esc` leaves it. This is the one shortcut that acts while a modifier is held.
+- **Keyboard-shortcut help**: a `?` button (and the `?` key) opens a popover listing these
+  shortcuts; `Esc` or an outside click closes it. The picture-in-picture row shows only where
+  that control does.
 - A **draggable divider** between the transcript and the player; dragging it resizes both,
   and the video resizes with its side. The divider is hidden on a narrow, single-column
   window where the two stack instead.
 - **Text zoom**: ctrl (or trackpad pinch) and the mouse wheel, anywhere on the page, scale
   the transcript text, like zooming a PDF, leaving the video unchanged.
 
-The page ignores the keyboard shortcuts while you type in the search box. These controls hold
-no state across a reload.
+The page ignores the keyboard shortcuts while you type in the search box; `Cmd+K` (`Ctrl+K`)
+focuses the search box from anywhere else on the page. These controls hold no state across a
+reload.
+
+## The slide tools and the distilled lecture
+
+A lecture recording may have a slide deck beside it: `clip.pdf` next to `clip.mp4`. The
+`transcript-slides` command and the `distill-lecture` skill together turn the deck and the
+cleaned transcript into a distilled lecture — the command reads the deck and writes the
+annotated PDF, the skill reads the transcript and writes the notes — through two subcommands
+the skill drives:
+
+```
+transcript-slides text <deck.pdf>
+transcript-slides annotate <deck.pdf> --notes <notes.json> [--out PATH] [--force]
+```
+
+- `text` prints the deck's per-slide text as a JSON list, one `{"slide": N, "text": ...}` per
+  slide in order, for the skill to read. A slide with only images has empty text.
+- `annotate` writes the deck with a notes page inserted after each slide that has notes. The
+  notes come from `--notes`, a JSON list of `{"slide": N, "notes": "..."}` objects (one per
+  annotated slide; a slide left out gets no page), rendered as paragraphs and `-` bullet
+  lines. Output defaults to the deck's `<stem>.annotated.pdf` sibling; an existing one is
+  skipped unless `--force`. Each failure is one plain line (a missing deck, a missing or
+  malformed notes file, a slide number outside the deck), never a traceback.
+
+The distilled lecture is two files the `distill-lecture` skill writes beside the recording:
+
+- `clip.digest.md` — a standalone, dense read of what the lecturer said, in delivery order,
+  with sparse inline slide references.
+- `clip.annotated.pdf` — the original deck, every slide kept, with a notes page after each
+  slide the lecturer discussed.
+
+Only `transcript-slides` (through `slides.py`) depends on `pypdf` and `reportlab`; no other
+part imports them.
 
 ## Project layout
 
@@ -262,8 +320,10 @@ video-to-transcript/
 ├── .gitignore
 ├── .claude/
 │   └── skills/
-│       └── transcript-pipeline/
-│           └── SKILL.md      # the pipeline + cleanup skill (see "The pipeline skill")
+│       ├── transcript-pipeline/
+│       │   └── SKILL.md      # the pipeline skill: transcribe, clean, drive distill, view, tidy
+│       └── distill-lecture/
+│           └── SKILL.md      # the distill skill: digest.md + annotated.pdf from a deck
 ├── workspace/               # where recordings are processed; git-ignored, kept by .gitkeep
 │   └── .gitkeep
 ├── src/
@@ -272,17 +332,21 @@ video-to-transcript/
 │       ├── __main__.py       # enables `python -m video_to_transcript`
 │       ├── cli.py            # transcription CLI: arguments, per-file orchestration, messages
 │       ├── viewer_cli.py     # viewer CLI: builds the HTML pages, messages
+│       ├── slides_cli.py     # slide CLI: per-slide text, and the annotated deck
 │       ├── discovery.py      # find the media under a path; same-stem collisions
 │       ├── transcribe.py     # faster-whisper call → Transcript
 │       ├── transcript.py     # Segment, Transcript, Heading, VttDocument data shapes
 │       ├── output.py         # WebVTT read and write, and every output name
 │       ├── viewer.py         # render a transcript into the HTML viewer
+│       ├── slides.py         # slide deck: per-slide text and the annotated PDF (pypdf, reportlab)
 │       └── errors.py         # TranscriptError, the one user-facing failure type
 └── tests/
     ├── test_output.py        # WebVTT rendering and the output file
     ├── test_vtt.py           # WebVTT reading, path names, the viewer write
     ├── test_viewer.py        # HTML viewer rendering and escaping
     ├── test_viewer_cli.py    # viewer CLI: pages, overview, skip, force, errors
+    ├── test_slides.py        # slide text extraction and the annotated PDF
+    ├── test_slides_cli.py    # slide CLI: text, annotate, skip, force, errors
     ├── test_discovery.py     # media discovery, stem collisions, skip logic
     ├── test_transcribe.py    # segment cleaning (trim and drop empty)
     └── test_cli.py           # CLI orchestration: transcribe, skip, force, errors
@@ -295,12 +359,14 @@ Keep the layers separate:
   about faster-whisper.
 - `viewer.py` knows the viewer's HTML; it takes parsed cues and returns a string, and knows
   nothing of files.
+- `slides.py` knows `pypdf` and `reportlab` and the slide deck; it reads per-slide text and
+  writes the annotated PDF, and is the only part that imports those libraries.
 - `discovery.py` finds the media under a path; it knows the filesystem and imports no other
   layer, only the shared `errors` type.
 - `transcript.py` holds the `Segment`, `Transcript`, `Heading`, and `VttDocument` shapes;
   it imports no other part, and the parts that produce or consume those values depend on it.
-- `cli.py` and `viewer_cli.py` are the two entry points; each joins the parts and owns every
-  message its user sees. Nothing imports a CLI.
+- `cli.py`, `viewer_cli.py`, and `slides_cli.py` are the three entry points; each joins the
+  parts and owns every message its user sees. Nothing imports a CLI.
 
 ## Safety
 
@@ -321,13 +387,19 @@ name of a media file. Three rules follow:
 flow over the `workspace/` folder: it works out which stage each recording is at and does
 only what is left. It transcribes a recording that has no transcript (asking first whether
 to install the model in the session or to hand the user the command to run on their own
-machine), then does the cleaning, then builds the viewers.
+machine), does the cleaning, runs the `distill-lecture` skill for a recording that has a
+slide deck, builds the viewers, and — when a collection is finished — tidies each recording's
+raw inputs (the uncleaned `clip.vtt` and the raw `clip.pdf`) into a `raw/` subfolder, leaving
+the video and audio in place so the viewer still finds them.
 
 The cleaning is the skill's own judgment step. It reads a recording's `.vtt` and writes two
-files: `clip.clean.vtt`, the same cues with the text corrected and the title and section
-headings carried as `NOTE title:` and `NOTE heading:` markers (so the viewer can show
-them), and `clip.md`, a readable document — misheard words corrected from context;
-punctuation, paragraphs, and line breaks restored; topic headings added; and filler
-removed, while keeping what the speaker actually said. A coding agent that can delegate may
-clean many files in parallel with smaller models, but need not. The skill's own file is its
-contract; this section only places it in the pipeline.
+files: `clip.clean.vtt`, the same cues with the text corrected and the title, section
+headings, and paragraph breaks carried as `NOTE title:`, `NOTE heading:`, and `NOTE para`
+markers (so the viewer can show them), and `clip.md`, a readable document — misheard words
+corrected from context; punctuation, paragraphs, and line breaks restored; topic headings
+added; and filler removed, while keeping what the speaker actually said. The distilling is a
+second judgment step, in the `distill-lecture` skill: from the deck's per-slide text and the
+cleaned transcript it writes the dense `clip.digest.md` and the per-slide notes for
+`clip.annotated.pdf`. A coding agent that can delegate may clean and distill many lectures in
+parallel, one subagent per lecture, but need not. Each skill's own file is its contract; this
+section only places them in the pipeline.

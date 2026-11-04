@@ -121,7 +121,7 @@ def test_clean_vtt_is_preferred_over_the_raw_vtt(tmp_path):
     page = (tmp_path / "clip.html").read_text(encoding="utf-8")
     payload = page[page.index(marker) + len(marker) : page.index("</script>", page.index(marker))]
     data = json.loads(payload.replace("\\u003c", "<"))
-    assert data["title"] == "Corrected"
+    assert data["title"] == "clip: Corrected"  # the stem, then the cleaned NOTE title
     assert data["cues"][0]["t"] == "hello world"
 
 
@@ -135,8 +135,37 @@ def test_folder_title_names_the_overview_not_each_recording(tmp_path):
     media_with_vtt(tmp_path, "b")  # a raw .vtt with no title
     viewer_cli.main([str(tmp_path), "--title", "Course"])
     assert overview_data(tmp_path / "index.html")["title"] == "Course"
-    assert overview_data(tmp_path / "a.html")["title"] == "A's Own Title"
-    assert overview_data(tmp_path / "b.html")["title"] == "b"  # its stem, not "Course"
+    assert overview_data(tmp_path / "a.html")["title"] == "a: A's Own Title"  # stem + its own title
+    assert overview_data(tmp_path / "b.html")["title"] == "b"  # its stem alone, not "Course"
+
+
+def test_page_and_entry_titles_prefix_the_filename_stem(tmp_path):
+    # A recording's page and its overview entry name both the file and its subject, as
+    # "<stem>: <NOTE title>"; a recording with no cleaned title shows its stem alone.
+    media_with_vtt(tmp_path, "Lecture05")
+    (tmp_path / "Lecture05.clean.vtt").write_text(
+        "WEBVTT\n\nNOTE title: ARM CCA and Confidential Accelerators\n\n"
+        "00:00:00.000 --> 00:00:01.000\nhi\n",
+        encoding="utf-8",
+    )
+    media_with_vtt(tmp_path, "plain")  # a raw .vtt, no title
+    viewer_cli.main([str(tmp_path)])
+    assert overview_data(tmp_path / "Lecture05.html")["title"] == "Lecture05: ARM CCA and Confidential Accelerators"
+    entries = {v["title"] for v in overview_data(tmp_path / "index.html")["videos"]}
+    assert "Lecture05: ARM CCA and Confidential Accelerators" in entries
+    assert "plain" in entries
+
+
+def test_single_file_title_override_is_used_verbatim(tmp_path):
+    # --title on a single file is the heading verbatim, with no stem prefix: an explicit
+    # override, not the derived "<stem>: <title>".
+    media_with_vtt(tmp_path, "clip")
+    (tmp_path / "clip.clean.vtt").write_text(
+        "WEBVTT\n\nNOTE title: Auto Title\n\n00:00:00.000 --> 00:00:01.000\nhi\n",
+        encoding="utf-8",
+    )
+    viewer_cli.main([str(tmp_path / "clip.mp4"), "--title", "My Own Heading"])
+    assert overview_data(tmp_path / "clip.html")["title"] == "My Own Heading"
 
 
 def test_a_recording_whose_page_fails_to_write_is_left_off_the_overview(tmp_path):

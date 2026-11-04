@@ -13,15 +13,22 @@ description: >-
 
 # Transcript pipeline
 
-This repo turns a recording into a transcript and an interactive viewer in three steps:
+This repo turns a recording into a transcript, readable notes, and an interactive viewer:
 
 1. **Transcribe** — `video-to-transcript` writes `clip.vtt` (raw WebVTT) next to the file.
 2. **Clean** — you correct the transcript and write `clip.clean.vtt` and `clip.md`.
-3. **View** — `transcript-viewer` writes `clip.html`, and one `index.html` per folder.
+3. **Distill** — for a lecture that has a slide deck (`clip.pdf`), the `distill-lecture` skill
+   writes `clip.digest.md` and `clip.annotated.pdf`. It runs by default; skip it only when the
+   user asks for **only the HTML with the cleaned transcript**.
+4. **View** — `transcript-viewer` writes `clip.html`, and one `index.html` per folder.
 
-You own the whole flow. The two command-line steps are tools you run; the cleaning is your
-judgment. **Figure out which stage each file is at and do only what is missing** — the
-pipeline is resumable, and re-running must never redo finished work or lose a correction.
+When a collection is finished, move each recording's raw inputs into a `raw/` subfolder (see
+"Tidy the raw inputs").
+
+You own the whole flow. The command-line steps are tools you run; the cleaning and the
+distilling are your judgment. **Figure out which stage each file is at and do only what is
+missing** — the pipeline is resumable, and re-running must never redo finished work or lose a
+correction.
 
 ## The workspace
 
@@ -34,17 +41,21 @@ Work on `workspace/` by default. If the user points you somewhere else, work the
 
 ## Read each file's stage
 
-For a recording `clip.<ext>`, look at its siblings:
+For a recording `clip.<ext>`, look at its siblings (and inside `raw/`, where finished
+originals are moved):
 
 | Present | What is left to do |
 |---|---|
-| `clip.<ext>` only | transcribe → clean → view |
-| `clip.<ext>` + `clip.vtt` | clean → view |
-| `clip.<ext>` + `clip.clean.vtt` (+ `clip.md`) | view |
-| `clip.<ext>` + `clip.html`, and the overview is current | done |
+| `clip.<ext>` only | transcribe → clean → (distill) → view |
+| `clip.<ext>` + `clip.vtt` | clean → (distill) → view |
+| `clip.<ext>` + `clip.clean.vtt` (+ `clip.md`) | (distill) → view |
+| `clip.<ext>` + `clip.clean.vtt` + `clip.pdf`, no `clip.digest.md` | distill → view |
+| `clip.<ext>` + `clip.html` (+ `clip.digest.md` when a deck exists), overview current | done |
 
-A `clip.vtt` the user supplied themselves counts as the transcribe step already done — do
-not re-transcribe it, just clean it. Do the missing steps, in order, for every recording.
+Distill applies only to a recording that has a slide deck (`clip.pdf`, or a moved
+`raw/clip.pdf`); a recording with no deck skips it. A `clip.vtt` the user supplied themselves
+counts as the transcribe step already done — do not re-transcribe it, just clean it. Do the
+missing steps, in order, for every recording.
 
 ## Step 1 — Transcribe (only when there is no transcript)
 
@@ -78,7 +89,8 @@ so the right correction is usually clear from the surrounding sentences.
    marks the phrasing implies; join lines split mid-sentence; start a sentence at each new
    thought.
 4. **Paragraph it** — group sentences by topic; a long gap between cues usually marks a
-   break.
+   break. Mark each paragraph start with a `NOTE para` in `clip.clean.vtt` (below), so the
+   viewer breaks the full text into paragraphs instead of one block.
 5. **Add headings where they help** — give a transcript that moves through distinct topics
    a title and short subheadings that label each topic. A short, single-topic transcript
    needs none.
@@ -103,7 +115,11 @@ so the right correction is usually clear from the surrounding sentences.
   - `NOTE title: <the document title>` once, near the top (the `# Title` from the Markdown).
   - `NOTE heading: <section title>` right **before the cue where that section starts** (one
     per `##` heading). The viewer places the heading above that cue in time.
-  Use the same headings as the Markdown, so the two agree.
+  - `NOTE para` (no value) right **before the cue that starts a new paragraph**, at the
+    logical breaks you made in the Markdown. The viewer opens a new paragraph there in its
+    full-text view. A cue that starts a section needs only its `NOTE heading:`, which already
+    begins a paragraph.
+  Use the same headings and paragraph breaks as the Markdown, so the two agree.
 - **`clip.md`** — the corrected transcript as a readable Markdown document, with the same
   headings and no timestamps.
 
@@ -123,15 +139,33 @@ NOTE heading: Memoization
 
 00:04:12.300 --> 00:04:17.010
 The idea is to store each subproblem's answer the first time we compute it.
+
+NOTE para
+
+00:05:30.000 --> 00:05:36.500
+Once a subproblem is solved, every later call just reads the stored answer.
 ```
 
-### Cleaning many files (optional)
+### Doing many lectures (optional)
 
-You can clean each file on its own. If you can delegate and judge it worthwhile (many
-files, or a long run), hand each file to a separate, smaller model and clean them in
-parallel. Doing them yourself, one after another, is equally correct.
+Each lecture is independent. If you can delegate and judge it worthwhile (many files, or a
+long run), hand each lecture to its own subagent and work them in parallel. One subagent owns
+one lecture end to end — it cleans and then distills that lecture — so the clean and the
+distill for a lecture never split across agents. Doing them yourself, one after another, is
+equally correct.
 
-## Step 3 — Build the viewers
+## Step 3 — Distill the lecture (only when it has a slide deck)
+
+A lecture with a slide deck (`clip.pdf` beside the recording) is also distilled into readable
+notes — a `clip.digest.md` and a `clip.annotated.pdf`. Run the **`distill-lecture`** skill for
+it: that skill reads the slide text and `clip.clean.vtt`, writes the digest and the per-slide
+notes, and assembles the annotated PDF.
+
+Distill **by default**. Skip it only when the user asked for *only the HTML with the cleaned
+transcript*, or when the recording has no `clip.pdf`. A lecture that already has both
+`clip.digest.md` and `clip.annotated.pdf` is done; redo only when asked.
+
+## Step 4 — Build the viewers
 
 Once a recording has its `clip.clean.vtt` (or at least a `clip.vtt`), build the viewer for
 its whole collection folder:
@@ -149,3 +183,28 @@ the next run; use `--force` only to rebuild pages whose transcripts you changed.
 Each `clip.html` is self-contained and references its video by name, so moving the video
 and its `.html` (and `.vtt`) together to another folder keeps it working. The overview
 references every video in its folder, so it stays in place.
+
+## Tidy the raw inputs
+
+When a collection is finished — every recording cleaned, distilled where it has a deck, and
+viewed — move each recording's **raw inputs** into a `raw/` subfolder of the collection, so
+the folder shows the finished artifacts and keeps the originals out of the way:
+
+- the raw transcript `clip.vtt` (the uncleaned draft), and
+- the raw slide deck `clip.pdf`.
+
+**Leave the video and audio in the collection folder** — the viewer plays them by name from
+there, so moving them would break every page. Leave the finished artifacts in place too:
+`clip.clean.vtt`, `clip.md`, `clip.digest.md`, `clip.annotated.pdf`, `clip.html`, and
+`index.html`.
+
+Move the specific files per recording — never a `*.vtt` glob, which would also sweep up the
+cleaned `clip.clean.vtt`:
+
+```
+mkdir -p workspace/<collection>/raw
+mv workspace/<collection>/clip.vtt workspace/<collection>/clip.pdf workspace/<collection>/raw/
+```
+
+Move only a file that is there: a recording with no deck moves just its `clip.vtt`. A
+recording whose originals are already in `raw/` is done — do not move it again.

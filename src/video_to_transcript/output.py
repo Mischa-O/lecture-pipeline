@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from .transcript import Heading, Segment, Transcript, VttDocument
@@ -31,6 +32,13 @@ def clean_vtt_path(media: Path) -> Path:
 def viewer_path(media: Path) -> Path:
     """The `<stem>.html` sibling — the per-video viewer page."""
     return _sibling(media, ".html")
+
+
+def annotated_pdf_path(slides_pdf: Path) -> Path:
+    """The `<stem>.annotated.pdf` sibling of a slide deck — the deck with a notes page after
+    each slide, written by the slide annotator. Takes the deck's path (`clip.pdf`), not the
+    media file."""
+    return _sibling(slides_pdf, ".annotated.pdf")
 
 
 def transcript_source(media: Path) -> Path | None:
@@ -75,7 +83,18 @@ def _refuse_symlink(path: Path) -> None:
 
 
 def write_text_atomically(path: Path, text: str) -> None:
-    """Write `text` to `path` through a temp sibling and an atomic `os.replace`, so the file
+    """Write `text` to `path` atomically; see `_atomic_write` for the guarantee."""
+    _atomic_write(path, lambda tmp: tmp.write_text(text, encoding="utf-8"))
+
+
+def write_bytes_atomically(path: Path, data: bytes) -> None:
+    """Write `data` to `path` atomically — the binary counterpart used for the annotated
+    PDF, so an interrupted write never leaves a truncated file; see `_atomic_write`."""
+    _atomic_write(path, lambda tmp: tmp.write_bytes(data))
+
+
+def _atomic_write(path: Path, write: Callable[[Path], object]) -> None:
+    """Run `write` against a temp sibling, then `os.replace` it onto `path`, so the file
     either appears complete or not at all. Refuses a symlinked destination or temp first, so
     the write never follows a planted link out of the directory. The temp is a dotfile,
     which the directory walk skips, and is removed if the write fails."""
@@ -83,7 +102,7 @@ def write_text_atomically(path: Path, text: str) -> None:
     tmp = path.with_name(f".{path.name}.tmp")
     _refuse_symlink(tmp)
     try:
-        tmp.write_text(text, encoding="utf-8")
+        write(tmp)
         os.replace(tmp, path)
     except OSError:
         tmp.unlink(missing_ok=True)
@@ -123,26 +142,33 @@ def read_vtt(path: Path) -> VttDocument:
     """Parse a WebVTT file into the cues, section headings, and optional title the viewer
     needs. Reads this tool's own output and the subset of WebVTT a hand-made or cleaned file
     uses: a `WEBVTT` header, cues (an optional identifier line, a `-->` timing line, then
-    text lines), and `NOTE` comments. Two `NOTE` forms the cleanup skill writes are read as
-    structure: `NOTE title: <text>` sets the document title, and `NOTE heading: <text>`
-    titles the section starting at the next cue. Every other block is ignored, as a player
-    ignores it. A block with a `-->` line is a cue even when a `NOTE` marker shares it (a
+    text lines), and `NOTE` comments. Three `NOTE` forms the cleanup skill writes are read as
+    structure: `NOTE title: <text>` sets the document title, `NOTE heading: <text>` titles
+    the section starting at the next cue, and a valueless `NOTE para` marks the next cue as
+    the start of a new paragraph in the full-text view. Every other block is ignored, as a
+    player ignores it. A block with a `-->` line is a cue even when a `NOTE` marker shares it (a
     missing blank line), so a heading right above a cue never swallows it; a block whose
     timing line will not parse is skipped, so one malformed cue never loses the rest. Refuses
     a symlinked source, so reading never follows a planted link outside the named directory."""
     _refuse_symlink(path)
     cues: list[Segment] = []
     headings: list[Heading] = []
+    paragraph_starts: list[float] = []
     title: str | None = None
     pending_heading: str | None = None
+    pending_para = False
 
     def absorb_note(line: str) -> None:
-        nonlocal title, pending_heading
+        nonlocal title, pending_heading, pending_para
         label, _, value = line[len("NOTE"):].partition(":")
-        if label.strip().lower() == "title":
+        key = label.strip().lower()
+        if key == "title":
             title = value.strip() or title
-        elif label.strip().lower() == "heading":
+        elif key == "heading":
             pending_heading = value.strip() or None
+        elif key == "para":
+            # A valueless marker (no colon): the next cue opens a paragraph.
+            pending_para = True
 
     for block in _blocks(path.read_text(encoding="utf-8").lstrip("﻿")):
         timing = next((line for line in block if "-->" in line), None)
@@ -166,9 +192,17 @@ def read_vtt(path: Path) -> VttDocument:
         if pending_heading is not None:
             headings.append(Heading(start=start, text=pending_heading))
             pending_heading = None
+        if pending_para:
+            paragraph_starts.append(start)
+            pending_para = False
         cues.append(Segment(start=start, end=end, text=text))
 
-    return VttDocument(cues=tuple(cues), headings=tuple(headings), title=title)
+    return VttDocument(
+        cues=tuple(cues),
+        headings=tuple(headings),
+        title=title,
+        paragraph_starts=tuple(paragraph_starts),
+    )
 
 
 def _is_note(line: str) -> bool:

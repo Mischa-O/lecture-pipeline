@@ -1,29 +1,40 @@
-# Architecture Contract — v6
+# Architecture Contract — v7
 > Binding. The enforce skill holds the code to every clause here. Changing a contract
 > bumps its version, on purpose, with a History entry under `.architecture/history/`.
-> History store: `.architecture/history/`. Dates are UTC; today is 2026-10-24.
+> History store: `.architecture/history/`. Dates are UTC; today is 2026-11-04.
 
 `video-to-transcript` is a local command-line tool. It transcribes one media file or a
 directory of them with faster-whisper and writes one file beside each input: a `.vtt`
 (WebVTT) of segment timestamps and text. A second console script, `transcript-viewer`,
-builds a self-contained HTML viewer (player plus searchable transcript) from a transcript.
-A Claude skill, `transcript-pipeline`, drives the later stages: it corrects a transcript and
-builds the viewers. `SPEC.md` is the behavioral contract (CLI, WebVTT format); this file is
-the structural one.
+builds a self-contained HTML viewer (player plus searchable transcript) from a transcript. A
+third, `transcript-slides`, reads a lecture deck's per-slide text and writes the deck annotated
+with notes. Two Claude skills drive the later stages: `transcript-pipeline` corrects a
+transcript and builds the viewers; `distill-lecture` turns a deck + cleaned transcript into
+dense notes. `SPEC.md` is the behavioral contract (CLI, WebVTT format); this file is the
+structural one.
 
 ## Parts
 
 - **cli** (`src/video_to_transcript/cli.py`) — the `video-to-transcript` entry point: parses
   arguments, discovers the media through `discovery`, runs the model once over all of it, and
-  prints one line per file. One of two entry points that read arguments and write to stdout
+  prints one line per file. One of three entry points that read arguments and write to stdout
   or stderr.
 - **viewer_cli** (`src/video_to_transcript/viewer_cli.py`) — the `transcript-viewer` entry
   point: parses arguments, discovers the media through `discovery`, reads each transcript
   through `output`, renders it through `viewer`, and prints one line per file. Builds a
   `<stem>.html` per recording and one `index.html` overview per folder; skip-if-exists unless
   `--force`; the overview is rebuilt every run.
+- **slides_cli** (`src/video_to_transcript/slides_cli.py`) — the `transcript-slides` entry
+  point: subcommand `text` prints a deck's per-slide text as JSON on stdout (structured-data
+  interface for the `distill-lecture` skill), `annotate` writes `<stem>.annotated.pdf` from a
+  JSON notes file (skip-if-exists unless `--force`). The third entry point that reads arguments
+  and writes stdout/stderr.
 - **transcribe** (`src/video_to_transcript/transcribe.py`) — turns a media path into a
   `Transcript` through faster-whisper. The only part that imports `faster_whisper`.
+- **slides** (`src/video_to_transcript/slides.py`) — reads a deck's per-slide text and writes
+  the annotated deck (original slides + a reportlab notes page after each slide that has notes).
+  The only part that imports `pypdf`/`reportlab` (both lazy). No printing; imports only `output`
+  and `errors`.
 - **viewer** (`src/video_to_transcript/viewer.py`) — pure render of a `VttDocument` into a
   self-contained HTML viewer string (CSS and script inline, transcript as inline JSON). No
   I/O, no printing; imports only `transcript`.
@@ -32,13 +43,14 @@ the structural one.
   `MEDIA_EXTENSIONS`). The shared opening both entry points use. Knows the filesystem; prints
   nothing; imports only `errors`. A helper the entry points share, not a layer.
 - **output** (`src/video_to_transcript/output.py`) — owns the WebVTT format (read and write)
-  and every output name beside a media file (`.vtt`, `.clean.vtt`, `.html`). Knows WebVTT;
-  knows nothing of faster-whisper.
+  and every output name beside a media file (`.vtt`, `.clean.vtt`, `.html`, `.annotated.pdf`),
+  plus the atomic writers (`write_text_atomically`, `write_bytes_atomically`, both over one
+  `_atomic_write`). Knows WebVTT; knows nothing of faster-whisper.
 - **transcript** (`src/video_to_transcript/transcript.py`) — the frozen data types
   `Segment`, `Transcript`, `Heading`, and `VttDocument`. `Transcript` carries `language`,
   `model`, `duration_seconds`, and `segments`; only `segments` is read downstream, the rest
-  are the transcription's own properties. `VttDocument` (cues, headings, title) is what
-  `read_vtt` returns and `viewer` renders. Depends on no other part.
+  are the transcription's own properties. `VttDocument` (cues, headings, title,
+  `paragraph_starts`) is what `read_vtt` returns and `viewer` renders. Depends on no other part.
 - **errors** (`src/video_to_transcript/errors.py`) — the one user-facing exception type
   `TranscriptError` and the `one_line` helper that flattens a cause to a single line.
 
@@ -92,34 +104,50 @@ also uses `Heading` and `VttDocument` (produced by `read_vtt`, consumed by `view
 - output → transcript v1 → v2 (2026-10-11): `Heading` and `VttDocument` were added for the
   read side.
 
-### command-line interface · v3 · cli, viewer_cli · contract: `SPEC.md` (binding)
-Two console scripts, `video-to-transcript <path> [--language --model --force
---compute-type]` and `transcript-viewer <path> [--force --title]`, and the WebVTT output
-format are defined in `SPEC.md`. That file is the contract; do not restate its field list or
-flag semantics here.
+### slides_cli → slides · v1 · function · and slides_cli → output · v1 · function
+`slides_cli` does the slide-deck work only through these:
+- `read_slide_texts(pdf) -> list[str]` — each slide's text in order; raises `TranscriptError`.
+- `slide_count(pdf) -> int` — the page count; raises `TranscriptError`.
+- `write_annotated_pdf(pdf, notes, out=None) -> Path` — the annotated deck; `notes` is one
+  string per slide; raises `TranscriptError` on a count mismatch or an unreadable deck.
+- `annotated_pdf_path(pdf) -> Path` (from `output`) — the `.annotated.pdf` sibling name.
+
+### slides → output · v1 · function
+`slides` forms its output name and writes only through `output`:
+- `annotated_pdf_path(slides_pdf) -> Path` and `write_bytes_atomically(path, data) -> None`.
+No other part forms the `.annotated.pdf` name or writes the bytes (rule `atomic-output-write`).
+
+### command-line interface · v4 · cli, viewer_cli, slides_cli · contract: `SPEC.md` (binding)
+Three console scripts, `video-to-transcript <path> [--language --model --force
+--compute-type]`, `transcript-viewer <path> [--force --title]`, and `transcript-slides
+{text|annotate} <pdf> …`, and the WebVTT output format are defined in `SPEC.md`. That file is
+the contract; do not restate its field list or flag semantics here.
 - v1 → v2 (2026-10-11): the output format became WebVTT, replacing the JSON+Markdown pair.
 - v2 → v3 (2026-10-11): the `transcript-viewer` console script was added.
+- v3 → v4 (2026-11-04): the `transcript-slides` console script was added.
 
 ## Rules
 
 - **one-way-dependencies** *(error)* — dependencies point one way: `transcript` imports no
   other part; `errors` imports no other part; `discovery` imports only `errors`; `viewer`
-  imports only `transcript`. The entry points sit on top: `cli` imports `transcribe`,
-  `output`, `discovery`, and `errors`; `viewer_cli` imports `discovery`, `output`, `viewer`,
-  `transcript`, and `errors`. Nothing imports an entry point (`cli`, `viewer_cli`), which is
-  why their shared walk lives in `discovery`. No cycles. _Check: grep intra-package imports._
-  _History: 2026-10-viewer-pipeline._
+  imports only `transcript`; `slides` imports only `output` and `errors` (plus pypdf/reportlab).
+  The entry points sit on top: `cli` imports `transcribe`, `output`, `discovery`, and `errors`;
+  `viewer_cli` imports `discovery`, `output`, `viewer`, `transcript`, and `errors`; `slides_cli`
+  imports `slides`, `output`, and `errors`. Nothing imports an entry point (`cli`, `viewer_cli`,
+  `slides_cli`). No cycles. _Check: grep intra-package imports._
+  _History: 2026-10-viewer-pipeline, 2026-11-distill-lecture-stage._
 - **asr-only-in-transcribe** *(error)* — only `transcribe` imports `faster_whisper` or
   `av`. Another part reaching the ASR backend directly breaks the layer that exists to
   contain it. _Check: grep `faster_whisper`/`import av` outside `transcribe.py`._
   _History: 2026-10-transcript-source-leak._
-- **only-entry-points-print** *(error)* — only the two entry points (`cli`, `viewer_cli`)
-  write to stdout or stderr; every other part signals a user-facing failure by raising
-  `TranscriptError`, which an entry point alone prints, and reports progress through the
-  `ProgressCallback` `cli` supplies, never by printing. Each entry point carries one
-  deliberate untrusted-input `except Exception` (ruff BLE001 reports both; intentional).
-  _Check: grep `print(`/`sys.stdout`/`sys.stderr`/`tqdm` outside `cli.py` and `viewer_cli.py`._
-  _History: 2026-10-viewer-pipeline._
+- **only-entry-points-print** *(error)* — only the three entry points (`cli`, `viewer_cli`,
+  `slides_cli`) write to stdout or stderr; every other part (`slides` included) signals a
+  user-facing failure by raising `TranscriptError`, which an entry point alone prints, and
+  reports progress through the `ProgressCallback` `cli` supplies, never by printing. Each entry
+  point carries one deliberate untrusted-input `except Exception` (ruff BLE001 reports all
+  three; intentional). _Check: grep `print(`/`sys.stdout`/`sys.stderr`/`tqdm` outside `cli.py`,
+  `viewer_cli.py`, and `slides_cli.py`; confirm `slides.py` prints nothing._
+  _History: 2026-10-viewer-pipeline, 2026-11-distill-lecture-stage._
 - **progress-only-when-interactive** *(warn)* — the transcription progress bar (tqdm) is
   written to stderr only when stderr is a terminal (`sys.stderr.isatty()`); a redirected
   or piped run writes no bar, so progress never appears in captured output or a transcript
@@ -142,22 +170,25 @@ flag semantics here.
   PyAV bundles the ffmpeg libraries; such a check would reject a working machine.
   _Check: grep for an `ffmpeg` binary probe._
 - **atomic-output-write** *(error)* — every skip-trusted output (`.vtt` from
-  `write_transcript`, `.html` from `write_viewer`) is written through `write_text_atomically`:
-  a temp sibling and an atomic `os.replace`, refusing a symlinked path first, so a failed or
-  interrupted write never leaves a truncated file a later run would skip as complete.
-  _Check: reader judgment._
-  _History: 2026-10-non-atomic-pair-write, 2026-10-json-to-vtt-output, 2026-10-viewer-pipeline._
+  `write_transcript`, `.html` from `write_viewer`, `.annotated.pdf` from `write_annotated_pdf`)
+  is written through an atomic writer — `write_text_atomically` for text, `write_bytes_atomically`
+  for the PDF, both over one `_atomic_write(path, write_callable)`: a temp sibling and an atomic
+  `os.replace`, refusing a symlinked path first, so a failed or interrupted write never leaves a
+  truncated file a later run would skip as complete. _Check: reader judgment._
+  _History: 2026-10-non-atomic-pair-write, 2026-10-viewer-pipeline, 2026-11-distill-lecture-stage._
 - **no-escape-the-named-directory** *(error)* — `discovery` does not follow directory
-  symlinks (`os.walk(followlinks=False)`), and `output` refuses a symlinked path on both
-  sides: `write_text_atomically` on a write and `read_vtt` on a read, so the tool never reads
-  or writes outside the directory the user named. _Check: reader judgment._
-  _History: 2026-10-symlink-traversal, 2026-10-viewer-pipeline._
+  symlinks (`os.walk(followlinks=False)`); `output`'s `_atomic_write` refuses a symlinked path
+  on every write and `read_vtt` refuses one on a read; `slides._open_pdf` refuses a symlinked
+  deck on read, so the tool never reads or writes outside the directory the user named.
+  _Check: reader judgment._
+  _History: 2026-10-symlink-traversal, 2026-10-viewer-pipeline, 2026-11-distill-lecture-stage._
 - **keep-av-and-faster-whisper-pinned** *(error)* — do not loosen the `av>=11,<14.3` or
   `faster-whisper>=1.0,<2` caps, or `requires-python <3.14`, without re-checking that
   faster-whisper still calls `av.open(metadata_errors=...)`, still exposes
-  `tokenizer._LANGUAGE_CODES`, and that `av` still ships wheels for the Python range.
-  _Check: reader judgment of the `pyproject.toml` diff._
-  _History: 2026-10-pyav-metadata-errors-pin._
+  `tokenizer._LANGUAGE_CODES`, and that `av` still ships wheels for the Python range. `pypdf>=6,<7`
+  and `reportlab>=5,<6` are likewise pinned to their current major and isolated to `slides` (no
+  other part imports them). _Check: reader judgment of the `pyproject.toml` diff._
+  _History: 2026-10-pyav-metadata-errors-pin, 2026-11-distill-lecture-stage._
 - **viewer-neutralizes-untrusted-input** *(error)* — the viewer renders an untrusted
   transcript and an untrusted video filename into a page a browser runs from `file://`, with
   no server and no runtime fetch, so it closes both injection vectors at render time and
@@ -179,10 +210,12 @@ flag semantics here.
   _History: 2026-10-viewer-interactive-controls._
 - **one-global-keydown-listener** *(warn)* — page-global keyboard shortcuts live in one
   `document` `keydown` listener inside `buildPlayer`, guarded in order: yield to a focused
-  `INPUT`/`TEXTAREA`, then yield on any meta/ctrl/alt modifier; add a new shortcut there, never
-  as a second global listener (the search box's own element-level listener is not the global
-  one). The single-key shortcuts — `f`, space, `ArrowLeft`/`ArrowRight`, `m`/`p`, and digits
-  `1`–`5` — are intentionally global and not focus-gated behind an opt-in or remappable (a
+  `INPUT`/`TEXTAREA`; handle `Cmd/Ctrl+K` (focus the search box) — the one deliberate modifier
+  shortcut, taken before the next guard; then yield on any meta/ctrl/alt modifier; add a new
+  shortcut there, never as a second global listener (the search box's own element-level listener
+  is not the global one). The single-key shortcuts — `f`, space, `ArrowLeft`/`ArrowRight`,
+  `m`/`p`, digits `1`–`5`, `?` (toggle the shortcuts popover), and `Escape` (close it) — are
+  intentionally global and not focus-gated behind an opt-in or remappable (a
   deliberate WCAG 2.1.4 (Character Key Shortcuts) tradeoff the user chose for the whole set,
   mitigated by the typing/modifier guard), so do not "fix" them into focus-gating. Two
   additional yields are by design, not accidents to remove: space and the arrows also yield
@@ -191,7 +224,7 @@ flag semantics here.
   `m`/`p` fire only where `pipOk` holds (same gate as the PiP button, rule
   `capability-gated-control-rendering`). _Check: grep `addEventListener("keydown"` in
   `viewer.py`; the `document`-level one is unique, and its single-key set matches this list._
-  _History: 2026-10-viewer-interactive-controls, 2026-10-viewer-more-controls._
+  _History: 2026-10-viewer-interactive-controls, 2026-10-viewer-more-controls, 2026-11-distill-lecture-stage._
 - **capability-gated-control-rendering** *(warn)* — a viewer control the browser may not
   support is rendered only behind a feature-detection gate, and its keyboard shortcut shares
   that same gate so the key never acts where the button is absent. The first such control is
@@ -221,9 +254,13 @@ recorded so it is not mistaken for missing work:
   (`.claude/skills/transcript-pipeline/`), renamed from `transcript-cleanup`
   (History: 2026-10-viewer-pipeline). It detects each file's stage and does only what is
   left: it corrects the transcript (writing `clip.clean.vtt` with time-anchored
-  `NOTE title:`/`NOTE heading:` markers, plus a readable `clip.md`) and builds the viewers.
-  The judgment-heavy work lives outside the Python package on purpose; the two console
-  scripts stay deterministic. **Delta:** none to build; do not fold correction into the tool.
+  `NOTE title:`/`NOTE heading:`/`NOTE para` markers, plus a readable `clip.md`), runs the
+  `distill-lecture` skill where a deck exists, and builds the viewers. The distill judgment
+  (what the lecturer said, condensed) lives in the `distill-lecture` skill; the deterministic
+  slide-deck work it drives is the `slides`/`slides_cli` parts (`transcript-slides`). The
+  judgment-heavy work lives outside the Python package on purpose; the three console scripts
+  stay deterministic. **Delta:** none to build; do not fold correction or distilling into the
+  tool. _History: 2026-11-distill-lecture-stage._
 - **the viewer is built** *(scope, delivered)* — the `transcript-viewer` script and the
   `discovery`/`viewer`/`viewer_cli` parts are delivered; the viewer stage that the earlier
   Intent said did not exist is now the third stage of the pipeline.

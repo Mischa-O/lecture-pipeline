@@ -7,12 +7,14 @@ from pathlib import Path
 import pytest
 
 from video_to_transcript.output import (
+    annotated_pdf_path,
     clean_vtt_path,
     output_path,
     read_vtt,
     render_vtt,
     transcript_source,
     viewer_path,
+    write_bytes_atomically,
     write_viewer,
 )
 from video_to_transcript.transcript import Segment, VttDocument
@@ -113,8 +115,33 @@ def test_read_vtt_attaches_a_heading_to_the_next_valid_cue():
     assert [(h.start, h.text) for h in document.headings] == [(5.0, "Section A")]
 
 
+def test_read_vtt_marks_paragraph_starts_from_note_para():
+    # A valueless `NOTE para` marks the next cue as a paragraph start; its time lands in
+    # paragraph_starts, and the cues themselves are unaffected.
+    text = (
+        "WEBVTT\n\n"
+        "00:00:00.000 --> 00:00:01.000\nfirst\n\n"
+        "NOTE para\n\n"
+        "00:00:05.000 --> 00:00:06.000\nsecond\n\n"
+        "00:00:07.000 --> 00:00:08.000\nthird\n"
+    )
+    document = read_vtt_from(text)
+    assert [c.text for c in document.cues] == ["first", "second", "third"]
+    assert document.paragraph_starts == (5.0,)
+
+
+def test_read_vtt_para_marker_can_share_a_cue_block_and_coexist_with_a_heading():
+    # A `NOTE para` glued to the cue (no blank line), alongside a heading, marks and titles
+    # the same cue — the paragraph start and the heading both attach to it.
+    text = "WEBVTT\n\nNOTE heading: H\nNOTE para\n00:00:03.000 --> 00:00:04.000\nx\n"
+    document = read_vtt_from(text)
+    assert document.paragraph_starts == (3.0,)
+    assert [(h.start, h.text) for h in document.headings] == [(3.0, "H")]
+
+
 def test_read_vtt_empty_transcript_is_no_cues():
     assert read_vtt_from("WEBVTT\n").cues == ()
+    assert read_vtt_from("WEBVTT\n").paragraph_starts == ()
 
 
 def test_path_helpers_name_the_siblings():
@@ -122,6 +149,7 @@ def test_path_helpers_name_the_siblings():
     assert output_path(media) == Path("/a/clip.vtt")
     assert clean_vtt_path(media) == Path("/a/clip.clean.vtt")
     assert viewer_path(media) == Path("/a/clip.html")
+    assert annotated_pdf_path(Path("/a/clip.pdf")) == Path("/a/clip.annotated.pdf")
 
 
 def test_path_helpers_reject_a_nameless_path():
@@ -164,6 +192,22 @@ def test_write_viewer_leaves_existing_content_and_no_temp_when_the_write_fails(t
         write_viewer("<html>new</html>", page)
     assert page.read_text(encoding="utf-8") == "old"  # the failed write did not clobber it
     assert list(tmp_path.glob(".*")) == []  # the dot-temp was cleaned up
+
+
+def test_write_bytes_atomically_writes_then_refuses_a_symlink(tmp_path):
+    # The binary counterpart of write_text_atomically, used for the annotated PDF: it writes
+    # the bytes, leaves no temp, and refuses a symlinked destination (never writes through it).
+    out = tmp_path / "clip.annotated.pdf"
+    write_bytes_atomically(out, b"%PDF-1.7\n")
+    assert out.read_bytes() == b"%PDF-1.7\n"
+    assert list(tmp_path.glob(".*")) == []
+
+    (tmp_path / "outside.pdf").write_bytes(b"original")
+    link = tmp_path / "linked.annotated.pdf"
+    link.symlink_to(tmp_path / "outside.pdf")
+    with pytest.raises(ValueError, match="symlink"):
+        write_bytes_atomically(link, b"new")
+    assert (tmp_path / "outside.pdf").read_bytes() == b"original"
 
 
 def test_read_vtt_refuses_a_symlinked_source(tmp_path):

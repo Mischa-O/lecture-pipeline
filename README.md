@@ -85,7 +85,12 @@ stage each file is at and does what is left: it transcribes a file that has none
 first whether to install the model here or give you the command for your own machine),
 corrects the transcript (misheard words fixed from context, punctuation and paragraphs
 restored, headings added — written to `clip.clean.vtt` and a readable `clip.md`), and
-builds the viewer. Drop recordings into the `workspace/` folder and ask it to process them.
+builds the viewer. Where a recording has a slide deck beside it (`clip.pdf`), it also
+**distills the lecture**: a dense `clip.digest.md` you can read instead of watching, and
+`clip.annotated.pdf` — the slides with a notes page of what the lecturer said after each one.
+When a collection is finished it tidies the raw inputs (the uncleaned `.vtt` and the slide
+PDF) into a `raw/` subfolder. Drop recordings into the `workspace/` folder and ask it to
+process them.
 
 The viewer is also a command you can run directly:
 
@@ -97,13 +102,14 @@ uv run transcript-viewer ~/recordings/mycourse  # a folder → a page each + a s
 Each `clip.html` is a single self-contained file: a video player beside the transcript,
 with a line-by-line and a full-text view, search, and click-any-line-to-jump. It also offers
 playback speed (keys `1`–`5`), play/pause (space) and 5-second seek back or forward (arrow
-keys), fullscreen (`f`), picture-in-picture (`m` or `p`), a draggable divider between the two
-sides, and ctrl-wheel text zoom; the keys work anywhere on the page except while you type in
-the search box. Scroll the transcript yourself and a **Jump to playing** button returns it to
-the moment playing. It opens straight
-from disk on macOS, Windows, or Linux, and keeps working when you move the video and its
-`.html` together to another folder. A folder also gets an `index.html` that searches across
-every recording in it.
+keys), fullscreen (`f`), picture-in-picture (`m` or `p`), focus the search box
+(`Cmd+K`, or `Ctrl+K`), a draggable divider between the two sides, and ctrl-wheel text zoom;
+press `?` (or the `?` button) for the full list. The keys work anywhere on the page except
+while you type in the search box. Scroll the transcript yourself and a **Jump to playing**
+button returns it to the moment playing. Each page and overview entry is titled
+`<filename>: <subject>`. It opens straight from disk on macOS, Windows, or Linux, and keeps
+working when you move the video and its `.html` together to another folder. A folder also
+gets an `index.html` that searches across every recording in it.
 
 ## Troubleshooting
 
