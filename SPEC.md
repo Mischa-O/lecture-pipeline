@@ -293,10 +293,11 @@ transcript-slides annotate <deck.pdf> --notes <notes.json> [--out PATH] [--force
   slide in order, for the skill to read. A slide with only images has empty text.
 - `annotate` writes the deck with a notes page inserted after each slide that has notes. The
   notes come from `--notes`, a JSON list of `{"slide": N, "notes": "..."}` objects (one per
-  annotated slide; a slide left out gets no page), rendered as paragraphs and `-` bullet
-  lines. Output defaults to the deck's `<stem>.annotated.pdf` sibling; an existing one is
-  skipped unless `--force`. Each failure is one plain line (a missing deck, a missing or
-  malformed notes file, a slide number outside the deck), never a traceback.
+  annotated slide; a slide left out gets no page). Each notes page takes the slides' own size,
+  so the annotated deck is one format. It renders the note as a bullet list (one bullet per
+  line) in a large sans font. Output defaults to the deck's `<stem>.annotated.pdf` sibling; an
+  existing one is skipped unless `--force`. Each failure is one plain line (a missing deck, a
+  missing or malformed notes file, a slide number outside the deck), never a traceback.
 
 The distilled lecture is two files the `distill-lecture` skill writes beside the recording:
 

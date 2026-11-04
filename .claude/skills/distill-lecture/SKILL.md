@@ -69,11 +69,12 @@ where the slide is worth looking at (a figure, or a point left on the slide unsp
 must read on its own, without the deck. Start it with the lecture title, the date, the
 source files, and a version line.
 
-**The per-slide notes** — for each slide, the dense notes of what the lecturer said about it,
-merging anything they said when they returned to it later. **Do not restate the slide's own
-bullets**; the reader has the slide in front of them. Reference slide content only enough to
-keep the spoken explanation coherent. Mark an exam flag as a short line (`exam: …`). A slide
-the lecturer did not discuss gets no notes.
+**The per-slide notes** — for each slide, **bullet points** of what the lecturer said about
+it, one point per line (each line becomes one bullet), merging anything they said when they
+returned to it later. **Do not restate the slide's own bullets**; the reader
+has the slide in front of them. Name slide content only where a point makes no sense without
+it. Make an exam flag its own bullet (`exam: …`). A slide the lecturer did not discuss gets no
+notes.
 
 ## Step 3 — Write the digest and assemble the annotated PDF
 
@@ -89,10 +90,9 @@ assemble and remove the temp file:
 uv run transcript-slides annotate workspace/<collection>/clip.pdf --notes /tmp/<clip>.notes.json
 ```
 
-This writes `clip.annotated.pdf` beside the deck: every original slide, followed by a notes
-page for each slide that has notes. The notes render as paragraphs and `-` bullet lines, so
-write them as short prose with bullets where a list is clearer. Pass `--force` to rebuild an
-existing annotated PDF.
+This writes `clip.annotated.pdf` beside the deck: every original slide, then a notes page for
+each slide that has notes, on a page the size of the slides. Each line of a slide's notes
+renders as one bullet in a large font. Pass `--force` to rebuild an existing annotated PDF.
 
 ## Doing several lectures
 

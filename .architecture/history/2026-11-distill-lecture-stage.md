@@ -76,6 +76,33 @@ viewer touches. Bumps v6 → v7: new parts/interfaces and edits to rules `one-wa
   video by its sibling filename, so moving it would break every page. Only the uncleaned `.vtt`
   and raw `.pdf` move. The raw-move is a skill step, not package code.
 
+## Notes-page rendering reworked (2026-11-04 follow-up, user feedback)
+
+Structural contract unchanged — originals still copied verbatim (`writer.add_page(source_page)`),
+so v7 stays accurate, no version bump. Only the inserted notes pages changed.
+
+- **Notes pages take the deck's slide size** (uniform across all notes pages), via `_page_size(page)`:
+  reads the **crop box** (what a viewer displays), falling back to the media box, and swaps width/
+  height when `page.rotation % 360 in (90, 270)`. pypdf returns `/Rotate` unnormalized, so `% 360`
+  is required — a plain `in (90, 270)` misses -90/450. (Caught bug.)
+- **Note renders as bullet points**, one per non-empty line (`_note_bullets`, replacing the old
+  `_note_blocks` paragraph/bullet split). It strips a leading `-`/`*`/`•` only when a space follows
+  it (or it is the whole line), so content like "-5 degrees" keeps its sign — an unconditional strip
+  was lossy and was caught in review.
+- **Each bullet is a reportlab `Paragraph`** with a `•` `bulletText` in the body font, NOT a
+  `ListFlowable`: a ListFlowable draws its bullet glyph in Helvetica, so the page would show two
+  typefaces instead of one.
+- **Font is Bitstream Vera Sans** (reportlab-bundled `Vera.ttf`/`VeraBd.ttf`), registered and embedded
+  once via `@functools.cache _notes_font()` — the package's first process-wide font-registration cache,
+  chosen over a hand-rolled module global per the stdlib idiom; Helvetica fallback if the files are
+  missing. Fixed sizes are module constants `_NOTES_BODY_PT`/`_NOTES_HEADER_PT`/`_NOTES_MARGIN_PT`
+  — the package's first Python-side typography tunables.
+- **`_render_notes_page` wraps `document.build`** and translates a reportlab LayoutError into a
+  `TranscriptError`: a slide too small to fit the header — newly reachable once notes take the slide
+  size — must fail as one plain line (naming the slide and its size), not a traceback.
+- **Testing note:** reportlab always declares an unused Helvetica canvas default in page resources,
+  so a test asserts the Vera font is embedded/used, not the absence of Helvetica.
+
 **Touches:** part `slides`, part `slides_cli`, part `output`, part `transcript`, part `viewer`,
 interface `slides_cli → slides`, interface `slides_cli → output`, interface `slides → output`,
 interface `command-line interface`, rule `one-way-dependencies`, rule `only-entry-points-print`,
