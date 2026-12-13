@@ -1,4 +1,4 @@
-"""The `transcript-viewer` command: turn transcripts into HTML viewers. Point it at one
+"""The `lecture-viewer` command: turn transcripts into HTML viewers. Point it at one
 media file to build that recording's page, or at a folder to build a page for every
 recording in it and one searchable overview page (`index.html`) across them all. Like the
 transcription command, this is an entry point: it parses arguments, finds the media, and
@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="transcript-viewer",
+        prog="lecture-viewer",
         description="Build an HTML viewer (player plus transcript) from a .vtt transcript.",
     )
     parser.add_argument(

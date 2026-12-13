@@ -11,8 +11,8 @@ import urllib.parse
 
 import pytest
 
-from video_to_transcript.transcript import Heading, Segment, VttDocument
-from video_to_transcript.viewer import (
+from lecture_pipeline.transcript import Heading, Segment, VttDocument
+from lecture_pipeline.viewer import (
     CollectionEntry,
     _relative_url,
     render_collection_page,

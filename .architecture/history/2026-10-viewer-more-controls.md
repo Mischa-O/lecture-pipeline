@@ -64,5 +64,5 @@ the one untrusted value on the overview, `v.title`, still reaches the DOM via `t
 **Touches:** part `viewer`, rule `one-global-keydown-listener` (updated), rule
 `capability-gated-control-rendering` (new), rule `mirror-a-control-through-shared-state` (new),
 rule `viewer-neutralizes-untrusted-input` (still holds), interface `command-line interface`
-(contract `SPEC.md` "The HTML viewer"), `src/video_to_transcript/viewer.py`,
+(contract `SPEC.md` "The HTML viewer"), `src/lecture_pipeline/viewer.py`,
 `tests/test_viewer.py`, `SPEC.md`, `README.md`.

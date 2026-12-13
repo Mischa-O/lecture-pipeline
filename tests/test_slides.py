@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from video_to_transcript.errors import TranscriptError
-from video_to_transcript.slides import (
+from lecture_pipeline.errors import TranscriptError
+from lecture_pipeline.slides import (
     _note_bullets,
     read_slide_texts,
     slide_count,

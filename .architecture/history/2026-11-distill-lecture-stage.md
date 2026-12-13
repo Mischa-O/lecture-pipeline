@@ -4,7 +4,7 @@
 **Date:** 2026-11-04 (UTC).
 **Change (uncommitted):** a new distill stage turns a lecture deck + cleaned transcript into
 dense notes in two forms. It adds two package parts (`slides`, `slides_cli`), a third console
-script (`transcript-slides`), two deps (`pypdf`, `reportlab`), a WebVTT `NOTE para` marker, and
+script (`lecture-slides`), two deps (`pypdf`, `reportlab`), a WebVTT `NOTE para` marker, and
 viewer touches. Bumps v6 → v7: new parts/interfaces and edits to rules `one-way-dependencies`,
 `only-entry-points-print`, `atomic-output-write`, `keep-av-and-faster-whisper-pinned`,
 `one-global-keydown-listener`.
@@ -16,7 +16,7 @@ viewer touches. Bumps v6 → v7: new parts/interfaces and edits to rules `one-wa
   notes page inserted after a slide that has notes. The only module importing `pypdf`/`reportlab`
   (both lazy), the way `transcribe` alone imports faster-whisper. Raises `TranscriptError`,
   never prints. Imports only `output` + `errors` (+ the two libs).
-- **slides_cli** (`slides_cli.py`) — the `transcript-slides` entry point, two subcommands:
+- **slides_cli** (`slides_cli.py`) — the `lecture-slides` entry point, two subcommands:
   `text` dumps per-slide text as JSON on stdout (the repo's first structured-data stdout
   interface, for the `distill-lecture` skill to parse); `annotate` writes `<stem>.annotated.pdf`
   from a JSON notes file, skip-if-exists unless `--force`.
@@ -108,7 +108,7 @@ interface `slides_cli → slides`, interface `slides_cli → output`, interface 
 interface `command-line interface`, rule `one-way-dependencies`, rule `only-entry-points-print`,
 rule `atomic-output-write`, rule `keep-av-and-faster-whisper-pinned`, rule
 `one-global-keydown-listener`, rule `viewer-neutralizes-untrusted-input` (still holds), rule
-`no-escape-the-named-directory` (still holds), `src/video_to_transcript/slides.py`,
-`src/video_to_transcript/slides_cli.py`, `src/video_to_transcript/output.py`,
-`src/video_to_transcript/transcript.py`, `src/video_to_transcript/viewer.py`,
-`src/video_to_transcript/viewer_cli.py`, `pyproject.toml`, `uv.lock`, `SPEC.md`.
+`no-escape-the-named-directory` (still holds), `src/lecture_pipeline/slides.py`,
+`src/lecture_pipeline/slides_cli.py`, `src/lecture_pipeline/output.py`,
+`src/lecture_pipeline/transcript.py`, `src/lecture_pipeline/viewer.py`,
+`src/lecture_pipeline/viewer_cli.py`, `pyproject.toml`, `uv.lock`, `SPEC.md`.

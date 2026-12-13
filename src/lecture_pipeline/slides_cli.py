@@ -1,4 +1,4 @@
-"""The `transcript-slides` command: the deterministic slide-deck helpers the `distill-lecture`
+"""The `lecture-slides` command: the deterministic slide-deck helpers the `distill-lecture`
 skill drives. `text` dumps each slide's text as JSON for the skill to read; `annotate` writes
 the deck with a notes page after each slide, from the per-slide notes the skill produced. Like
 the other entry points, it parses arguments, prints one line per run, and is the only place
@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="transcript-slides",
+        prog="lecture-slides",
         description="Read a lecture deck's per-slide text, or write the deck annotated with notes.",
     )
     sub = parser.add_subparsers(required=True)

@@ -3,6 +3,17 @@
 workspace/*
 !workspace/.gitkeep
 
+# Scratch: a local throwaway working folder, never part of the project.
+.scratch/
+
+# Secrets: never commit credentials or API keys.
+.env
+.env.*
+
+# Editor/IDE
+.idea/
+.vscode/
+
 # Python
 .venv/
 __pycache__/

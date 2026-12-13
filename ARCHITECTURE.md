@@ -1,13 +1,14 @@
-# Architecture Contract — v7
+# Architecture Contract — v8
 > Binding. The enforce skill holds the code to every clause here. Changing a contract
 > bumps its version, on purpose, with a History entry under `.architecture/history/`.
-> History store: `.architecture/history/`. Dates are UTC; today is 2026-11-04.
+> History store: `.architecture/history/`. Dates are UTC; today is 2026-12-13.
 
-`video-to-transcript` is a local command-line tool. It transcribes one media file or a
-directory of them with faster-whisper and writes one file beside each input: a `.vtt`
-(WebVTT) of segment timestamps and text. A second console script, `transcript-viewer`,
+`lecture-pipeline` is a local command-line toolkit. Its first console script,
+`lecture-transcribe`, transcribes one media file or a directory of them with faster-whisper
+and writes one file beside each input: a `.vtt` (WebVTT) of segment timestamps and text. A
+second console script, `lecture-viewer`,
 builds a self-contained HTML viewer (player plus searchable transcript) from a transcript. A
-third, `transcript-slides`, reads a lecture deck's per-slide text and writes the deck annotated
+third, `lecture-slides`, reads a lecture deck's per-slide text and writes the deck annotated
 with notes. Two Claude skills drive the later stages: `transcript-pipeline` corrects a
 transcript and builds the viewers; `distill-lecture` turns a deck + cleaned transcript into
 dense notes. `SPEC.md` is the behavioral contract (CLI, WebVTT format); this file is the
@@ -15,43 +16,43 @@ structural one.
 
 ## Parts
 
-- **cli** (`src/video_to_transcript/cli.py`) — the `video-to-transcript` entry point: parses
+- **cli** (`src/lecture_pipeline/cli.py`) — the `lecture-transcribe` entry point: parses
   arguments, discovers the media through `discovery`, runs the model once over all of it, and
   prints one line per file. One of three entry points that read arguments and write to stdout
   or stderr.
-- **viewer_cli** (`src/video_to_transcript/viewer_cli.py`) — the `transcript-viewer` entry
+- **viewer_cli** (`src/lecture_pipeline/viewer_cli.py`) — the `lecture-viewer` entry
   point: parses arguments, discovers the media through `discovery`, reads each transcript
   through `output`, renders it through `viewer`, and prints one line per file. Builds a
   `<stem>.html` per recording and one `index.html` overview per folder; skip-if-exists unless
   `--force`; the overview is rebuilt every run.
-- **slides_cli** (`src/video_to_transcript/slides_cli.py`) — the `transcript-slides` entry
+- **slides_cli** (`src/lecture_pipeline/slides_cli.py`) — the `lecture-slides` entry
   point: subcommand `text` prints a deck's per-slide text as JSON on stdout (structured-data
   interface for the `distill-lecture` skill), `annotate` writes `<stem>.annotated.pdf` from a
   JSON notes file (skip-if-exists unless `--force`). The third entry point that reads arguments
   and writes stdout/stderr.
-- **transcribe** (`src/video_to_transcript/transcribe.py`) — turns a media path into a
+- **transcribe** (`src/lecture_pipeline/transcribe.py`) — turns a media path into a
   `Transcript` through faster-whisper. The only part that imports `faster_whisper`.
-- **slides** (`src/video_to_transcript/slides.py`) — reads a deck's per-slide text and writes
+- **slides** (`src/lecture_pipeline/slides.py`) — reads a deck's per-slide text and writes
   the annotated deck (original slides + a reportlab notes page after each slide that has notes).
   The only part that imports `pypdf`/`reportlab` (both lazy). No printing; imports only `output`
   and `errors`.
-- **viewer** (`src/video_to_transcript/viewer.py`) — pure render of a `VttDocument` into a
+- **viewer** (`src/lecture_pipeline/viewer.py`) — pure render of a `VttDocument` into a
   self-contained HTML viewer string (CSS and script inline, transcript as inline JSON). No
   I/O, no printing; imports only `transcript`.
-- **discovery** (`src/video_to_transcript/discovery.py`) — finds the media under a path and
+- **discovery** (`src/lecture_pipeline/discovery.py`) — finds the media under a path and
   spots output-name collisions (`find_media`, `media_under`, `first_stem_collision`,
   `MEDIA_EXTENSIONS`). The shared opening both entry points use. Knows the filesystem; prints
   nothing; imports only `errors`. A helper the entry points share, not a layer.
-- **output** (`src/video_to_transcript/output.py`) — owns the WebVTT format (read and write)
+- **output** (`src/lecture_pipeline/output.py`) — owns the WebVTT format (read and write)
   and every output name beside a media file (`.vtt`, `.clean.vtt`, `.html`, `.annotated.pdf`),
   plus the atomic writers (`write_text_atomically`, `write_bytes_atomically`, both over one
   `_atomic_write`). Knows WebVTT; knows nothing of faster-whisper.
-- **transcript** (`src/video_to_transcript/transcript.py`) — the frozen data types
+- **transcript** (`src/lecture_pipeline/transcript.py`) — the frozen data types
   `Segment`, `Transcript`, `Heading`, and `VttDocument`. `Transcript` carries `language`,
   `model`, `duration_seconds`, and `segments`; only `segments` is read downstream, the rest
   are the transcription's own properties. `VttDocument` (cues, headings, title,
   `paragraph_starts`) is what `read_vtt` returns and `viewer` renders. Depends on no other part.
-- **errors** (`src/video_to_transcript/errors.py`) — the one user-facing exception type
+- **errors** (`src/lecture_pipeline/errors.py`) — the one user-facing exception type
   `TranscriptError` and the `one_line` helper that flattens a cause to a single line.
 
 ## Interfaces
@@ -117,14 +118,18 @@ also uses `Heading` and `VttDocument` (produced by `read_vtt`, consumed by `view
 - `annotated_pdf_path(slides_pdf) -> Path` and `write_bytes_atomically(path, data) -> None`.
 No other part forms the `.annotated.pdf` name or writes the bytes (rule `atomic-output-write`).
 
-### command-line interface · v4 · cli, viewer_cli, slides_cli · contract: `SPEC.md` (binding)
-Three console scripts, `video-to-transcript <path> [--language --model --force
---compute-type]`, `transcript-viewer <path> [--force --title]`, and `transcript-slides
+### command-line interface · v5 · cli, viewer_cli, slides_cli · contract: `SPEC.md` (binding)
+Three console scripts, `lecture-transcribe <path> [--language --model --force
+--compute-type]`, `lecture-viewer <path> [--force --title]`, and `lecture-slides
 {text|annotate} <pdf> …`, and the WebVTT output format are defined in `SPEC.md`. That file is
 the contract; do not restate its field list or flag semantics here.
 - v1 → v2 (2026-10-11): the output format became WebVTT, replacing the JSON+Markdown pair.
-- v2 → v3 (2026-10-11): the `transcript-viewer` console script was added.
-- v3 → v4 (2026-11-04): the `transcript-slides` console script was added.
+- v2 → v3 (2026-10-11): the `lecture-viewer` console script was added.
+- v3 → v4 (2026-11-04): the `lecture-slides` console script was added.
+- v4 → v5 (2026-12-13): the project was renamed to `lecture-pipeline`; the three console
+  scripts became `lecture-transcribe`, `lecture-viewer`, `lecture-slides` (was
+  `video-to-transcript`, `transcript-viewer`, `transcript-slides`) and the package became
+  `lecture_pipeline`. Names only; no behavior, flag, or output changed.
 
 ## Rules
 
@@ -257,11 +262,11 @@ recorded so it is not mistaken for missing work:
   markers — the set is `SPEC.md`'s, not enumerated here — plus a readable `clip.md`), runs the
   `distill-lecture` skill where a deck exists, and builds the viewers. The distill judgment
   (what the lecturer said, condensed) lives in the `distill-lecture` skill; the deterministic
-  slide-deck work it drives is the `slides`/`slides_cli` parts (`transcript-slides`). The
+  slide-deck work it drives is the `slides`/`slides_cli` parts (`lecture-slides`). The
   judgment-heavy work lives outside the Python package on purpose; the three console scripts
   stay deterministic. **Delta:** none to build; do not fold correction or distilling into the
   tool. _History: 2026-11-distill-lecture-stage._
-- **the viewer is built** *(scope, delivered)* — the `transcript-viewer` script and the
+- **the viewer is built** *(scope, delivered)* — the `lecture-viewer` script and the
   `discovery`/`viewer`/`viewer_cli` parts are delivered; the viewer stage that the earlier
   Intent said did not exist is now the third stage of the pipeline.
 

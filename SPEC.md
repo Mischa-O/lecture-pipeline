@@ -1,17 +1,17 @@
-# video-to-transcript — specification
+# lecture-pipeline — specification
 
 Tooling that turns videos and audio recordings into transcripts, readable notes, and an
 interactive viewer. Three command-line tools and two Claude skills form a pipeline:
 
-- `video-to-transcript` transcribes a media file (or a directory of them) and writes a
+- `lecture-transcribe` transcribes a media file (or a directory of them) and writes a
   `.vtt` (WebVTT: the spoken text with timestamps) next to each source.
 - The `transcript-pipeline` skill drives the flow: it does the cleaning (a corrected
   `.clean.vtt` and a readable `.md`), runs the distill skill where a deck exists, builds the
   viewers, and tidies raw inputs.
 - The `distill-lecture` skill turns a lecture's slide deck and cleaned transcript into a dense
   `.digest.md` and an annotated-deck `.annotated.pdf`.
-- `transcript-slides` reads a deck's per-slide text and writes the annotated deck.
-- `transcript-viewer` builds a self-contained `.html` viewer (a player beside the
+- `lecture-slides` reads a deck's per-slide text and writes the annotated deck.
+- `lecture-viewer` builds a self-contained `.html` viewer (a player beside the
   transcript) for each recording and one searchable overview per folder.
 
 This document is the contract for the implementation. An engineer can build the tools
@@ -26,9 +26,9 @@ In scope:
   local, at a language the caller sets.
 - One output file per input: a WebVTT transcript with segment-level timestamps.
 - Skipping inputs that already have output, with a flag to force redo.
-- A second CLI, `transcript-viewer`, that builds a self-contained HTML viewer from a
+- A second CLI, `lecture-viewer`, that builds a self-contained HTML viewer from a
   transcript: a per-recording page, and one searchable overview page per folder.
-- A third CLI, `transcript-slides`, that reads a lecture deck's per-slide text and writes the
+- A third CLI, `lecture-slides`, that reads a lecture deck's per-slide text and writes the
   deck with a notes page after each slide (the annotated deck).
 - An in-repo Claude skill, `transcript-pipeline`, that drives the flow over the `workspace/`
   folder and does the cleaning — correcting a transcript and turning it into a readable
@@ -48,8 +48,9 @@ Out of scope (named so a reviewer can hold the build to it):
 
 ## Platform
 
-The target machine is an Apple Silicon Mac. faster-whisper runs on the CPU through
-CTranslate2; there is no GPU path on this hardware. The default compute type is `int8`,
+The target machines are an Apple Silicon Mac and Linux (both CPU-only here). faster-whisper
+runs on the CPU through CTranslate2; there is no GPU path on this hardware. The default
+compute type is `int8`,
 which is the fastest CPU option and accurate enough for a draft that the cleanup skill
 later corrects.
 
@@ -77,11 +78,11 @@ The first transcription downloads the chosen model to the Hugging Face cache
 ## Command-line interface
 
 ```
-video-to-transcript <path> [--language LANG] [--model NAME] [--force]
+lecture-transcribe <path> [--language LANG] [--model NAME] [--force]
                            [--compute-type TYPE]
 ```
 
-Also runnable as `python -m video_to_transcript <path> ...`.
+Also runnable as `python -m lecture_pipeline <path> ...`.
 
 | Argument | Default | Meaning |
 |---|---|---|
@@ -185,7 +186,7 @@ error.
 ## The viewer command
 
 ```
-transcript-viewer <path> [--force] [--title TITLE]
+lecture-viewer <path> [--force] [--title TITLE]
 ```
 
 Also runnable as a console script installed by `uv sync`.
@@ -280,14 +281,14 @@ reload.
 ## The slide tools and the distilled lecture
 
 A lecture recording may have a slide deck beside it: `clip.pdf` next to `clip.mp4`. The
-`transcript-slides` command and the `distill-lecture` skill together turn the deck and the
+`lecture-slides` command and the `distill-lecture` skill together turn the deck and the
 cleaned transcript into a distilled lecture — the command reads the deck and writes the
 annotated PDF, the skill reads the transcript and writes the notes — through two subcommands
 the skill drives:
 
 ```
-transcript-slides text <deck.pdf>
-transcript-slides annotate <deck.pdf> --notes <notes.json> [--out PATH] [--force]
+lecture-slides text <deck.pdf>
+lecture-slides annotate <deck.pdf> --notes <notes.json> [--out PATH] [--force]
 ```
 
 - `text` prints the deck's per-slide text as a JSON list, one `{"slide": N, "text": ...}` per
@@ -307,13 +308,13 @@ The distilled lecture is two files the `distill-lecture` skill writes beside the
 - `clip.annotated.pdf` — the original deck, every slide kept, with a notes page after each
   slide the lecturer discussed.
 
-Only `transcript-slides` (through `slides.py`) depends on `pypdf` and `reportlab`; no other
+Only `lecture-slides` (through `slides.py`) depends on `pypdf` and `reportlab`; no other
 part imports them.
 
 ## Project layout
 
 ```
-video-to-transcript/
+lecture-pipeline/
 ├── CLAUDE.md                 # how to work in this repo
 ├── SPEC.md                   # this file
 ├── pyproject.toml            # package metadata, deps, console-script entry point
@@ -329,9 +330,9 @@ video-to-transcript/
 ├── workspace/               # where recordings are processed; git-ignored, kept by .gitkeep
 │   └── .gitkeep
 ├── src/
-│   └── video_to_transcript/
+│   └── lecture_pipeline/
 │       ├── __init__.py       # __version__, read from package metadata
-│       ├── __main__.py       # enables `python -m video_to_transcript`
+│       ├── __main__.py       # enables `python -m lecture_pipeline`
 │       ├── cli.py            # transcription CLI: arguments, per-file orchestration, messages
 │       ├── viewer_cli.py     # viewer CLI: builds the HTML pages, messages
 │       ├── slides_cli.py     # slide CLI: per-slide text, and the annotated deck

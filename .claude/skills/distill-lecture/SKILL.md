@@ -8,7 +8,7 @@ description: >-
   (clip.pdf) beside its clip.clean.vtt and you are asked to distill, summarize, or make
   readable notes from a lecture, or when the transcript-pipeline skill reaches the distill
   step. It reads the slide text and the cleaned transcript, writes the digest and the
-  per-slide notes, and calls transcript-slides to assemble the annotated PDF.
+  per-slide notes, and calls lecture-slides to assemble the annotated PDF.
 ---
 
 # Distill a lecture
@@ -43,7 +43,7 @@ name which is missing.
 Get the slide text:
 
 ```
-uv run transcript-slides text workspace/<collection>/clip.pdf
+uv run lecture-slides text workspace/<collection>/clip.pdf
 ```
 
 This prints a JSON list, one `{"slide": N, "text": "..."}` per slide, in order. Read the
@@ -87,7 +87,7 @@ temp directory), not a fixed path, so lectures distilled in parallel never colli
 assemble and remove the temp file:
 
 ```
-uv run transcript-slides annotate workspace/<collection>/clip.pdf --notes /tmp/<clip>.notes.json
+uv run lecture-slides annotate workspace/<collection>/clip.pdf --notes /tmp/<clip>.notes.json
 ```
 
 This writes `clip.annotated.pdf` beside the deck: every original slide, then a notes page for

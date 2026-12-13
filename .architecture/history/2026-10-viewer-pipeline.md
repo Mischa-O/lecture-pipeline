@@ -26,7 +26,7 @@ New parts:
   self-contained HTML string, with CSS and script inline and the transcript embedded as
   inline JSON. It imports only `transcript`. No I/O, no printing. Its security and
   correctness dead ends are recorded separately (`2026-10-file-url-viewer-hazards`).
-- **viewer_cli** (`viewer_cli.py`) is the `transcript-viewer` console script (a second
+- **viewer_cli** (`viewer_cli.py`) is the `lecture-viewer` console script (a second
   `[project.scripts]` entry). It builds a `<stem>.html` per recording and one `index.html`
   overview per folder; skip-if-exists unless `--force`; the overview is rebuilt every run so a
   new recording appears without `--force`.

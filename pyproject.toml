@@ -1,7 +1,7 @@
 [project]
-name = "video-to-transcript"
-version = "0.3.0"
-description = "Transcribe videos and audio to timestamped WebVTT transcripts, locally with faster-whisper."
+name = "lecture-pipeline"
+version = "1.0.0"
+description = "Turn lecture recordings into corrected transcripts, distilled notes, and an interactive viewer — transcribed locally with faster-whisper."
 # Upper bound: the capped `av` below ships wheels only through CPython 3.13; on 3.14 uv
 # would build PyAV from source and need ffmpeg dev libraries, breaking "no system ffmpeg".
 requires-python = ">=3.10,<3.14"
@@ -25,16 +25,16 @@ dependencies = [
 ]
 
 [project.scripts]
-video-to-transcript = "video_to_transcript.cli:main"
-transcript-viewer = "video_to_transcript.viewer_cli:main"
-transcript-slides = "video_to_transcript.slides_cli:main"
+lecture-transcribe = "lecture_pipeline.cli:main"
+lecture-viewer = "lecture_pipeline.viewer_cli:main"
+lecture-slides = "lecture_pipeline.slides_cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/video_to_transcript"]
+packages = ["src/lecture_pipeline"]
 
 [dependency-groups]
 dev = ["pytest>=8"]

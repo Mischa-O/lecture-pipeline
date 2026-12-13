@@ -4,10 +4,10 @@ Guidance for Claude Code working in this repository.
 
 ## What this repo is
 
-`video-to-transcript` turns videos and audio recordings into transcripts, readable notes,
+`lecture-pipeline` turns videos and audio recordings into transcripts, readable notes,
 and an interactive viewer. Three command-line tools and two Claude skills form a pipeline:
 
-- `video-to-transcript` transcribes each media file locally with faster-whisper and writes
+- `lecture-transcribe` transcribes each media file locally with faster-whisper and writes
   a `.vtt` (WebVTT) beside it, with segment timestamps and text.
 - The `transcript-pipeline` skill drives the whole flow and does the cleaning: it corrects
   the transcript, restores punctuation, paragraphs, and headings, and writes a cleaned
@@ -15,9 +15,9 @@ and an interactive viewer. Three command-line tools and two Claude skills form a
   builds the viewers, and tidies raw inputs into a `raw/` subfolder.
 - The `distill-lecture` skill turns a lecture's slide deck (`clip.pdf`) and cleaned transcript
   into a dense `clip.digest.md` and an annotated deck `clip.annotated.pdf`.
-- `transcript-slides` reads a deck's per-slide text and writes the annotated deck; the distill
+- `lecture-slides` reads a deck's per-slide text and writes the annotated deck; the distill
   skill drives it.
-- `transcript-viewer` builds a self-contained `.html` viewer (player plus transcript) for
+- `lecture-viewer` builds a self-contained `.html` viewer (player plus transcript) for
   each recording and one searchable `index.html` overview per folder.
 
 Recordings are processed under `workspace/` (git-ignored, kept by `workspace/.gitkeep`).
@@ -53,11 +53,11 @@ End pull request descriptions with:
 
 ## Pushing
 
-The remote `origin` is `github.com/Mischa-O/video-to-transcript`. Push with `git push`.
+The remote `origin` is `github.com/Mischa-O/lecture-pipeline`. Push with `git push`.
 If the SSH remote cannot authenticate, push over HTTPS without changing the stored remote:
 
 ```
-git push https://github.com/Mischa-O/video-to-transcript.git <branch>
+git push https://github.com/Mischa-O/lecture-pipeline.git <branch>
 ```
 
 Branch names: `mischa-o/<description-with-dashes>/<YYYY-MM-DD>`.
@@ -79,9 +79,9 @@ and needs network access; later runs are offline.
 ## Running the tool
 
 ```
-uv run video-to-transcript /path/to/media --language en
-uv run video-to-transcript talk.mp3 --language de --model medium
-uv run video-to-transcript /path/to/media --force   # redo existing output
+uv run lecture-transcribe /path/to/media --language en
+uv run lecture-transcribe talk.mp3 --language de --model medium
+uv run lecture-transcribe /path/to/media --force   # redo existing output
 ```
 
 A path may be a single media file (video or audio) or a directory searched recursively.
@@ -96,9 +96,9 @@ says the model is loading and the first run downloads it.
 ## Building the viewer
 
 ```
-uv run transcript-viewer /path/to/media            # one file → clip.html
-uv run transcript-viewer workspace/mycourse         # a folder → each clip.html + index.html
-uv run transcript-viewer workspace/mycourse --force # rebuild existing pages
+uv run lecture-viewer /path/to/media            # one file → clip.html
+uv run lecture-viewer workspace/mycourse         # a folder → each clip.html + index.html
+uv run lecture-viewer workspace/mycourse --force # rebuild existing pages
 ```
 
 For a folder it writes `clip.html` next to each recording and one `index.html` overview
@@ -119,7 +119,7 @@ the viewer shows as headings, sub-headings, and paragraph breaks) and a readable
 
 The `distill-lecture` skill (`.claude/skills/distill-lecture/SKILL.md`) is the second judgment
 step: for a lecture with a slide deck it writes a dense `clip.digest.md` and an annotated deck
-`clip.annotated.pdf`, driving the `transcript-slides` command to read the deck's text and
+`clip.annotated.pdf`, driving the `lecture-slides` command to read the deck's text and
 assemble the PDF. The pipeline runs it by default, unless the user asks for only the HTML with
 the cleaned transcript.
 
@@ -135,7 +135,7 @@ tool on a real clip, not mocked.
 
 ## Conventions
 
-- Python, `src/` layout, package `video_to_transcript`. Keep the layers separate — SPEC.md's
+- Python, `src/` layout, package `lecture_pipeline`. Keep the layers separate — SPEC.md's
   "Keep the layers separate" lists each part. The rule that binds them: the three CLI entry
   points (`cli`, `viewer_cli`, `slides_cli`) own every message the user reads, and nothing
   imports a CLI.

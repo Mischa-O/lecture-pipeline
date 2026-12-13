@@ -61,6 +61,6 @@ render idioms rather than a cross-cutting contract.
 **Touches:** part `transcript`, part `output`, part `viewer`, interface `output → transcript`
 (unchanged — defaulted field), interface `command-line interface` (deferral to SPEC still holds),
 rule `viewer-neutralizes-untrusted-input` (still holds), rule `mirror-a-control-through-shared-state`
-(related principle), the Intent marker enumeration, `src/video_to_transcript/transcript.py`,
-`src/video_to_transcript/output.py`, `src/video_to_transcript/viewer.py`, `SPEC.md`,
+(related principle), the Intent marker enumeration, `src/lecture_pipeline/transcript.py`,
+`src/lecture_pipeline/output.py`, `src/lecture_pipeline/viewer.py`, `SPEC.md`,
 `.claude/skills/transcript-pipeline/SKILL.md`, `README.md`, `CLAUDE.md`.

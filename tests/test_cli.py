@@ -4,9 +4,9 @@ import types
 
 import pytest
 
-from video_to_transcript import cli
-from video_to_transcript.errors import TranscriptError
-from video_to_transcript.transcript import Segment, Transcript
+from lecture_pipeline import cli
+from lecture_pipeline.errors import TranscriptError
+from lecture_pipeline.transcript import Segment, Transcript
 
 
 class FakeTranscriber:

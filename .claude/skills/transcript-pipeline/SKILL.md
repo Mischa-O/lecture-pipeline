@@ -15,12 +15,12 @@ description: >-
 
 This repo turns a recording into a transcript, readable notes, and an interactive viewer:
 
-1. **Transcribe** — `video-to-transcript` writes `clip.vtt` (raw WebVTT) next to the file.
+1. **Transcribe** — `lecture-transcribe` writes `clip.vtt` (raw WebVTT) next to the file.
 2. **Clean** — you correct the transcript and write `clip.clean.vtt` and `clip.md`.
 3. **Distill** — for a lecture that has a slide deck (`clip.pdf`), the `distill-lecture` skill
    writes `clip.digest.md` and `clip.annotated.pdf`. It runs by default; skip it only when the
    user asks for **only the HTML with the cleaned transcript**.
-4. **View** — `transcript-viewer` writes `clip.html`, and one `index.html` per folder.
+4. **View** — `lecture-viewer` writes `clip.html`, and one `index.html` per folder.
 
 When a collection is finished, move each recording's raw inputs into a `raw/` subfolder (see
 "Tidy the raw inputs").
@@ -69,7 +69,7 @@ download and some people would rather run it on their own machine:
 > command to run on your own machine? If you run it yourself, drop the `.vtt` files back
 > into the folder and I'll take it from there.
 
-- **(a)** Run `uv sync`, then `uv run video-to-transcript <folder> --language <code>` (ask
+- **(a)** Run `uv sync`, then `uv run lecture-transcribe <folder> --language <code>` (ask
   the language if it is not English). This downloads the model on the first run.
 - **(b)** Tell them the exact command and stop at this step for those files. Pick up at
   cleaning once the `.vtt` files appear.
@@ -179,7 +179,7 @@ Once a recording has its `clip.clean.vtt` (or at least a `clip.vtt`), build the 
 its whole collection folder:
 
 ```
-uv run transcript-viewer workspace/<collection>
+uv run lecture-viewer workspace/<collection>
 ```
 
 This writes `clip.html` next to each recording (the viewer prefers `clip.clean.vtt` and

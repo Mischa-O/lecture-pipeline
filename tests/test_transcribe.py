@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from video_to_transcript.errors import TranscriptError
-from video_to_transcript.transcribe import Transcriber, _clean_segments
+from lecture_pipeline.errors import TranscriptError
+from lecture_pipeline.transcribe import Transcriber, _clean_segments
 
 
 def raw(start: float, end: float, text: str) -> SimpleNamespace:

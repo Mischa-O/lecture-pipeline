@@ -1,10 +1,10 @@
-"""The transcript-slides command: `text` dumps per-slide JSON, `annotate` writes the deck with
+"""The lecture-slides command: `text` dumps per-slide JSON, `annotate` writes the deck with
 notes pages. Failures are one plain line on stderr with a non-zero exit, never a traceback."""
 
 import json
 from pathlib import Path
 
-from video_to_transcript import slides_cli
+from lecture_pipeline import slides_cli
 
 
 def make_deck(path: Path, slide_texts: list[str]) -> Path:

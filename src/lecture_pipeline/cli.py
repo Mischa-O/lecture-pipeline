@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="video-to-transcript",
+        prog="lecture-transcribe",
         description="Transcribe videos and audio to a timestamped WebVTT transcript.",
     )
     parser.add_argument(

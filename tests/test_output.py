@@ -2,12 +2,12 @@ from pathlib import Path
 
 import pytest
 
-from video_to_transcript.output import (
+from lecture_pipeline.output import (
     output_path,
     render_vtt,
     write_transcript,
 )
-from video_to_transcript.transcript import Segment, Transcript
+from lecture_pipeline.transcript import Segment, Transcript
 
 
 def seg(start: float, end: float, text: str) -> Segment:
@@ -106,7 +106,7 @@ def test_write_transcript_leaves_no_output_or_temp_when_the_write_fails(tmp_path
     def boom(*args, **kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr("video_to_transcript.output.os.replace", boom)
+    monkeypatch.setattr("lecture_pipeline.output.os.replace", boom)
     with pytest.raises(OSError):
         write_transcript(_transcript(), media)
 

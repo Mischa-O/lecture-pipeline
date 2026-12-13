@@ -1,4 +1,4 @@
-from video_to_transcript.errors import one_line
+from lecture_pipeline.errors import one_line
 
 
 def test_one_line_collapses_whitespace():

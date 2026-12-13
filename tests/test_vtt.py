@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from video_to_transcript.output import (
+from lecture_pipeline.output import (
     annotated_pdf_path,
     clean_vtt_path,
     output_path,
@@ -17,7 +17,7 @@ from video_to_transcript.output import (
     write_bytes_atomically,
     write_viewer,
 )
-from video_to_transcript.transcript import Segment, VttDocument
+from lecture_pipeline.transcript import Segment, VttDocument
 
 
 def test_read_vtt_round_trips_render_vtt():
@@ -222,7 +222,7 @@ def test_write_viewer_refuses_a_symlink_and_writes_nothing_through_it(tmp_path):
 def test_write_viewer_leaves_existing_content_and_no_temp_when_the_write_fails(tmp_path, monkeypatch):
     page = tmp_path / "page.html"
     page.write_text("old", encoding="utf-8")  # a prior good viewer
-    monkeypatch.setattr("video_to_transcript.output.os.replace", _boom)
+    monkeypatch.setattr("lecture_pipeline.output.os.replace", _boom)
     with pytest.raises(OSError):
         write_viewer("<html>new</html>", page)
     assert page.read_text(encoding="utf-8") == "old"  # the failed write did not clobber it

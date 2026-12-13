@@ -60,4 +60,4 @@ text or the video filename.
 **Touches:** part `viewer`, rule `viewer-neutralizes-untrusted-input`, rule
 `splitter-constants-match-css-grid` (new), rule `one-global-keydown-listener` (new),
 interface `command-line interface` (contract `SPEC.md` "The HTML viewer"),
-`src/video_to_transcript/viewer.py`, `tests/test_viewer.py`, `SPEC.md`, `README.md`.
+`src/lecture_pipeline/viewer.py`, `tests/test_viewer.py`, `SPEC.md`, `README.md`.

@@ -1,9 +1,9 @@
-"""The transcript-viewer command: which pages it builds, what it skips, the overview it
+"""The lecture-viewer command: which pages it builds, what it skips, the overview it
 rebuilds, and the failures it reports as one plain line."""
 
 import json
 
-from video_to_transcript import viewer_cli
+from lecture_pipeline import viewer_cli
 
 VTT = "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nhello\n"
 

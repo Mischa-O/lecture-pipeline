@@ -1,0 +1,21 @@
+# Dependabot keeps the locked dependencies current and opens a PR for each update.
+# uv support: https://docs.astral.sh/uv/guides/integration/dependabot/
+#
+# Review any PR that changes a bound in pyproject.toml: the av / faster-whisper / pypdf /
+# reportlab caps are deliberate (see ARCHITECTURE.md rule `keep-av-and-faster-whisper-pinned`),
+# so a raised cap must be re-verified against that rule, not merged blindly. A lock-only bump
+# within the existing ranges is safe to merge once CI is green.
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # uv cannot always lock a release the moment it lands; a cooldown avoids dead PRs.
+    cooldown:
+      default-days: 7
+    # One grouped PR a week instead of one per dependency.
+    groups:
+      python-dependencies:
+        patterns:
+          - "*"
