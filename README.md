@@ -2,7 +2,7 @@
 
 Turn a lecture recording into a clean transcript, distilled notes, and an interactive viewer.
 
-[Install](#install) · [Use it](#use-it) · [The viewer](#the-viewer) · [Built with](#built-with)
+[Install](#install) · [Run the pipeline](#run-the-pipeline) · [Outputs](#outputs) · [Built with](#built-with)
 
 ## How it works
 
@@ -40,31 +40,21 @@ flowchart TD
     classDef out fill:#dcfce7,stroke:#16a34a,color:#14532d;
 ```
 
-Download your lecture videos. If you don't have transcriptions,
-`lecture-transcribe` can create them on your own computer. 
-
-The `transcript-pipeline` skill cleans the
-transcript: fixing misheard words, restoring punctuation and paragraphs, and adding headings.
-
-`lecture-viewer` builds an interactive page you can search, click to jump, and play at any
-speed. If the lecture has slides.
-
-The `distill-lecture` condenses what the lecturer said into a
-Markdown digest and a PDF with the key points after each slide.
+Download your lecture recordings (and optionally transcriptions), and run the pipeline with Claude or by yourself.
 
 ## Features
 
 | Name | Type | What it does |
 |---|---|---|
-| `lecture-transcribe` | tool | Locally transcribe a recording or a whole folder to a timestamped WebVTT transcript. |
-| `lecture-viewer` | tool | Build the interactive HTML viewer (player plus searchable transcript) and a course-wide searchable index. |
-| `lecture-slides` | tool | Annotate a slide deck with a notes page after each slide. |
-| `transcript-pipeline` | skill | Clean the raw transcript (fix misheard words, restore punctuation and paragraphs, add headings) and drive the whole flow. |
+| `transcript-pipeline` | skill | Run the whole pipeline or parts of it. Includes cleaning up the raw transcript. |
 | `distill-lecture` | skill | Condense a lecture and its slides into a Markdown digest and an annotated PDF. |
+| `lecture-transcribe` | tool | Locally transcribe a lecture recording. |
+| `lecture-viewer` | tool | Build an interactive HTML viewer (player plus searchable transcript) and a course-wide searchable index. |
+| `lecture-slides` | tool | Annotate a slide deck with a notes page after each slide. |
 
 ## Requirements
-- Python 3.10 to 3.13. [uv](https://docs.astral.sh/uv/) is the simplest way to get Python and
-  the dependencies; pip works too.
+- `3.10 ≤ Python ≤ 3.13`. [uv](https://docs.astral.sh/uv/) is the simplest way to get Python
+  and the dependencies; pip works too.
 
 ## Install
 
@@ -82,22 +72,17 @@ pip install .
 This installs the dependencies and all three commands: `lecture-transcribe`,
 `lecture-viewer`, and `lecture-slides`.
 
-## Use it
+## Run the pipeline
 
 1. **Add your recordings.** Put your lecture recording(s), and transcripts if you already
    have them, into `./workspace/<course-name>/`.
 
-2. **Ask Claude to run the pipeline.** Point the `transcript-pipeline` skill at the folder.
-   It works out each file's stage and does the rest: it transcribes what has no transcript,
-   corrects it (misheard words, punctuation, paragraphs, headings) into `clip.clean.vtt` and
-   a readable `clip.md`, and builds the viewer. For a recording with a slide deck (`clip.pdf`)
-   it also runs `distill-lecture`, writing a dense `clip.digest.md` and `clip.annotated.pdf`
-   (the slides with a notes page after each one).
+2. **Run the `/transcript-pipeline` skill in Claude.** Tell it which outputs you want; by
+   default it makes them all.
 
-3. **Or run the tools yourself.** These commands do the mechanical steps without Claude. They
-   skip the transcript cleaning, which is the skill's judgment step.
+3. **Or run the tools yourself.**
 
-   Transcribe a recording or a whole folder to a timestamped WebVTT transcript:
+   **3.1** Transcribe a recording or a whole folder to a timestamped WebVTT transcript:
 
    ```bash
    uv run lecture-transcribe workspace/LLMs101/Lecture01.mp4   # one file
@@ -116,7 +101,7 @@ This installs the dependencies and all three commands: `lecture-transcribe`,
    Video formats: `.mp4 .mov .mkv .avi .webm .m4v`; audio: `.mp3 .m4a .wav .flac .aac .ogg
    .opus .wma`.
 
-   Build the viewer, one page per recording plus a searchable `index.html` for the folder:
+   **3.2** Build the viewer, one page per recording plus a searchable `index.html` for the folder:
 
    ```bash
    uv run lecture-viewer workspace/LLMs101/Lecture01.mp4   # one recording → Lecture01.html
@@ -126,12 +111,29 @@ This installs the dependencies and all three commands: `lecture-transcribe`,
    The third command, `lecture-slides`, annotates a deck from per-slide notes, but those notes
    come from `distill-lecture`, so it runs as part of step 2 rather than on its own.
 
-## The viewer
+## Outputs
+
+Everything is written next to the recording, named after it:
+
+| Output | What it is |
+|---|---|
+| `clip.vtt` | The raw transcript, with segment timestamps. |
+| `clip.clean.vtt` + `clip.md` | The corrected transcript: a cleaned WebVTT, and a readable Markdown version. |
+| `clip.digest.md` | Distilled notes, dense enough to read instead of watching. |
+| `clip.annotated.pdf` | The slide deck with a notes page after each slide. |
+| `clip.html` | The interactive viewer for one recording. |
+| `index.html` | One searchable overview of a whole folder. |
+
+When the `transcript-pipeline` skill finishes a folder, it tidies each recording's originals,
+the raw `clip.vtt` and the slide deck `clip.pdf`, into a `raw/` subfolder, leaving the finished
+files and the media (which the viewer plays by name) in place.
+
+### The viewer
 
 Each `clip.html` is self-contained: a player beside the transcript, with line-by-line and
 full-text views, search, and click-to-jump. It opens straight from disk on macOS, Windows, or
-Linux, and keeps working when you move the video and its `.html` together. A folder also gets
-an `index.html` that searches across every recording.
+Linux, and keeps working when you move the video and its `.html` together. A folder's
+`index.html` searches across every recording.
 
 Controls:
 
