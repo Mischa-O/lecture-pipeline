@@ -1,5 +1,6 @@
-# Workspace: the folder you drop recordings into. Its media and generated transcripts and
-# viewers stay local; the empty folder itself is kept (the .gitkeep below is tracked).
+# Workspace: the folder you drop recordings into. Your recordings and their generated
+# transcripts and viewers stay local; the empty folder is kept (the tracked .gitkeep below).
+# The one bundled example-course/ is committed on purpose (exception at the end of this file).
 workspace/*
 !workspace/.gitkeep
 
@@ -9,6 +10,9 @@ workspace/*
 # Secrets: never commit credentials or API keys.
 .env
 .env.*
+
+# Claude Code per-user local settings (not shared; this repo tracks only .claude/skills/).
+.claude/settings.local.json
 
 # Editor/IDE
 .idea/

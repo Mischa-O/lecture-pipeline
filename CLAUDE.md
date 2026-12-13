@@ -20,7 +20,8 @@ and an interactive viewer. Three command-line tools and two Claude skills form a
 - `lecture-viewer` builds a self-contained `.html` viewer (player plus transcript) for
   each recording and one searchable `index.html` overview per folder.
 
-Recordings are processed under `workspace/` (git-ignored, kept by `workspace/.gitkeep`).
+Recordings are processed under `workspace/` (git-ignored except the bundled
+`example-course/`, kept by `workspace/.gitkeep`).
 
 `SPEC.md` is the full contract for the tools. Read it before changing behavior.
 
