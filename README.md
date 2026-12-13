@@ -42,6 +42,8 @@ flowchart TD
 
 Download your lecture recordings (and optionally transcriptions), and run the pipeline with Claude or by yourself.
 
+To see an example, clone the repo and open [`workspace/example-course/`](workspace/example-course/): a short Neuromatch Academy lecture taken all the way through (the clip, its slides, the cleaned transcript, distilled notes, and the viewer), reused under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See its [`CREDITS.md`](workspace/example-course/CREDITS.md).
+
 ## Features
 
 | Name | Type | What it does |

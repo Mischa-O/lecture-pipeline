@@ -42,3 +42,11 @@ build/
 *.ogg
 *.opus
 *.wma
+
+# Bundled example: one short lecture run all the way through, committed on purpose so the
+# repo ships a working sample. workspace/* and the media rules above would otherwise drop it,
+# so re-include this one folder, and only this one. Your other workspace courses stay ignored;
+# OS junk stays out even here.
+!workspace/example-course/
+!workspace/example-course/**
+workspace/example-course/**/.DS_Store
