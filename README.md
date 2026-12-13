@@ -2,7 +2,7 @@
 
 Turn a lecture recording into a clean transcript, distilled notes, and an interactive viewer.
 
-[Install](#install) · [Use it](#use-it) · [Clean up and view](#clean-up-and-view) · [Built with](#built-with)
+[Install](#install) · [Use it](#use-it) · [The viewer](#the-viewer) · [Built with](#built-with)
 
 ## How it works
 
@@ -40,11 +40,16 @@ flowchart TD
     classDef out fill:#dcfce7,stroke:#16a34a,color:#14532d;
 ```
 
-Start with a recording, or a transcript you already have. If you don't have one,
-`lecture-transcribe` makes it from the audio. The `transcript-pipeline` skill then cleans the
+Download your lecture videos. If you don't have transcriptions,
+`lecture-transcribe` can create them on your own computer. 
+
+The `transcript-pipeline` skill cleans the
 transcript: fixing misheard words, restoring punctuation and paragraphs, and adding headings.
+
 `lecture-viewer` builds an interactive page you can search, click to jump, and play at any
-speed. If the lecture has slides, `distill-lecture` condenses what the lecturer said into a
+speed. If the lecture has slides.
+
+The `distill-lecture` condenses what the lecturer said into a
 Markdown digest and a PDF with the key points after each slide.
 
 ## Features
@@ -79,42 +84,49 @@ This installs the dependencies and all three commands: `lecture-transcribe`,
 
 ## Use it
 
-Download your lecture recording(s) (and transcripts, if you have them) into
-`./workspace/<course-name>/`.
+1. **Add your recordings.** Put your lecture recording(s), and transcripts if you already
+   have them, into `./workspace/<course-name>/`.
 
-```bash
-uv run lecture-transcribe workspace/LLMs101/Lecture01.mp4   # one file
-uv run lecture-transcribe workspace/LLMs101                 # the whole course folder
-```
-Attention: the first time downloads the transcription model and takes some time.
+2. **Ask Claude to run the pipeline.** Point the `transcript-pipeline` skill at the folder.
+   It works out each file's stage and does the rest: it transcribes what has no transcript,
+   corrects it (misheard words, punctuation, paragraphs, headings) into `clip.clean.vtt` and
+   a readable `clip.md`, and builds the viewer. For a recording with a slide deck (`clip.pdf`)
+   it also runs `distill-lecture`, writing a dense `clip.digest.md` and `clip.annotated.pdf`
+   (the slides with a notes page after each one).
 
-### Common options
+3. **Or run the tools yourself.** These commands do the mechanical steps without Claude. They
+   skip the transcript cleaning, which is the skill's judgment step.
 
-| Option | Default | What it does |
-|---|---|---|
-| `--language` | `en` | Spoken language, as a code (`en`, `de`, `fr`, `es`). No auto-detection. |
-| `--model` | `small` | Model: `tiny`, `base`, `small`, `medium`, `large-v3`. Bigger is more accurate and slower. |
-| `--force` | off | Transcribe again even if output exists. |
+   Transcribe a recording or a whole folder to a timestamped WebVTT transcript:
 
-Already-transcribed files are skipped, so re-running a folder processes only new recordings.
+   ```bash
+   uv run lecture-transcribe workspace/LLMs101/Lecture01.mp4   # one file
+   uv run lecture-transcribe workspace/LLMs101                 # the whole course folder
+   ```
 
-**Supported formats.** Video: `.mp4 .mov .mkv .avi .webm .m4v`; audio: `.mp3 .m4a .wav .flac
-.aac .ogg .opus .wma`.
+   The first run downloads the transcription model and takes a while. Files that already have
+   a transcript are skipped, so re-running a folder processes only new recordings.
 
-## Clean up and view
+   | Option | Default | What it does |
+   |---|---|---|
+   | `--language` | `en` | Spoken language, as a code (`en`, `de`, `fr`, `es`). No auto-detection. |
+   | `--model` | `small` | Model: `tiny`, `base`, `small`, `medium`, `large-v3`. Bigger is more accurate and slower. |
+   | `--force` | off | Transcribe again even if output exists. |
 
-The **`transcript-pipeline`** skill cleans the raw `.vtt`: it detects each file's stage, corrects the transcript into
-`clip.clean.vtt` and a readable `clip.md`, and builds the viewer. For a lecture with a slide
-deck (`clip.pdf`), it also runs **`distill-lecture`**: a dense `clip.digest.md` to read instead
-of watching, and `clip.annotated.pdf`, the slides with a notes page after each one. Drop
-recordings into `workspace/` and ask it to process them.
+   Video formats: `.mp4 .mov .mkv .avi .webm .m4v`; audio: `.mp3 .m4a .wav .flac .aac .ogg
+   .opus .wma`.
 
-You can also build the viewer directly:
+   Build the viewer, one page per recording plus a searchable `index.html` for the folder:
 
-```bash
-uv run lecture-viewer workspace/LLMs101/Lecture01.mp4   # one recording → Lecture01.html
-uv run lecture-viewer workspace/LLMs101                 # a page each + a searchable index.html
-```
+   ```bash
+   uv run lecture-viewer workspace/LLMs101/Lecture01.mp4   # one recording → Lecture01.html
+   uv run lecture-viewer workspace/LLMs101                 # a page each + a searchable index.html
+   ```
+
+   The third command, `lecture-slides`, annotates a deck from per-slide notes, but those notes
+   come from `distill-lecture`, so it runs as part of step 2 rather than on its own.
+
+## The viewer
 
 Each `clip.html` is self-contained: a player beside the transcript, with line-by-line and
 full-text views, search, and click-to-jump. It opens straight from disk on macOS, Windows, or
