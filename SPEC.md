@@ -315,12 +315,17 @@ part imports them.
 
 ```
 lecture-pipeline/
-├── CLAUDE.md                 # how to work in this repo
+├── AGENTS.md                 # how any agent works in this repo
+├── CLAUDE.md                 # Claude-specific commit/PR trailers; imports AGENTS.md
 ├── SPEC.md                   # this file
 ├── pyproject.toml            # package metadata, deps, console-script entry point
 ├── uv.lock                   # the locked dependency set
 ├── .python-version           # the interpreter uv uses
 ├── .gitignore
+├── .agents/
+│   └── skills/              # Codex and other tools: symlinks into .claude/skills/
+│       ├── transcript-pipeline -> ../../.claude/skills/transcript-pipeline
+│       └── distill-lecture -> ../../.claude/skills/distill-lecture
 ├── .claude/
 │   └── skills/
 │       ├── transcript-pipeline/

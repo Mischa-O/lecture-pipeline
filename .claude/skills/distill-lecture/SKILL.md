@@ -14,7 +14,7 @@ description: >-
 # Distill a lecture
 
 A lecture recording has a slide deck (`clip.pdf`) and a cleaned transcript
-(`clip.clean.vtt`). This skill turns the two into dense notes of **what the lecturer said**,
+(`clip.clean.vtt`). This procedure turns the two into dense notes of **what the lecturer said**,
 so reading them replaces watching. It writes two files:
 
 - **`clip.digest.md`** — a standalone, dense read of everything important the lecturer said,
@@ -96,7 +96,7 @@ renders as one bullet in a large font. Pass `--force` to rebuild an existing ann
 
 ## Doing several lectures
 
-Each lecture is independent, so they distill in parallel: hand each to its own subagent. When
-a lecture also needs cleaning, the **same** subagent does the cleaning and then the distill,
-so one agent owns one lecture end to end. Doing them yourself, one after another, is equally
-correct.
+Each lecture is independent, so they distill in parallel: give each its own worker (in Claude
+Code, a subagent). When a lecture also needs cleaning, the **same** worker does the cleaning
+and then the distill, so one worker owns one lecture end to end. Doing them yourself, one after
+another, is equally correct.

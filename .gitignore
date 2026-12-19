@@ -54,3 +54,4 @@ build/
 !workspace/example-course/
 !workspace/example-course/**
 workspace/example-course/**/.DS_Store
+CLAUDE.local.md

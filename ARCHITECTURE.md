@@ -1,7 +1,7 @@
 # Architecture Contract — v8
 > Binding. The enforce skill holds the code to every clause here. Changing a contract
 > bumps its version, on purpose, with a History entry under `.architecture/history/`.
-> History store: `.architecture/history/`. Dates are UTC; today is 2026-12-13.
+> History store: `.architecture/history/`. Dates are UTC; today is 2026-12-18.
 
 `lecture-pipeline` is a local command-line toolkit. Its first console script,
 `lecture-transcribe`, transcribes one media file or a directory of them with faster-whisper
@@ -254,18 +254,22 @@ The code has converged to `SPEC.md`; there is no unbuilt architecture to build t
 The split between the deterministic tool and the judgment-heavy skill is deliberate and
 recorded so it is not mistaken for missing work:
 
-- **correction and viewing stay in a skill, not tool code** *(scope, intentional)* — the
-  later stages are the `transcript-pipeline` Claude skill
-  (`.claude/skills/transcript-pipeline/`), renamed from `transcript-cleanup`
-  (History: 2026-10-viewer-pipeline). It detects each file's stage and does only what is
-  left: it corrects the transcript (writing `clip.clean.vtt` with time-anchored `NOTE`
-  markers — the set is `SPEC.md`'s, not enumerated here — plus a readable `clip.md`), runs the
-  `distill-lecture` skill where a deck exists, and builds the viewers. The distill judgment
-  (what the lecturer said, condensed) lives in the `distill-lecture` skill; the deterministic
-  slide-deck work it drives is the `slides`/`slides_cli` parts (`lecture-slides`). The
-  judgment-heavy work lives outside the Python package on purpose; the three console scripts
-  stay deterministic. **Delta:** none to build; do not fold correction or distilling into the
-  tool. _History: 2026-11-distill-lecture-stage._
+- **correction and distilling stay in agent instructions, not tool code** *(scope, intentional)* —
+  the later judgment stages are two procedure files, `.claude/skills/transcript-pipeline/`
+  (cleaning, renamed from `transcript-cleanup`, History: 2026-10-viewer-pipeline) and
+  `.claude/skills/distill-lecture/` (distilling). They are agent-neutral instructions: Claude Code
+  loads them as skills, and any other agent or framework — on a local or remote model — reads them
+  as plain instructions, surfaced by `AGENTS.md`, and symlinked under `.agents/skills/` so
+Codex-style tools discover them as skills too (History: 2026-12-agent-agnostic-instructions). The
+  cleaning procedure detects each file's stage and does only what is left: it corrects the transcript
+  (writing `clip.clean.vtt` with time-anchored `NOTE` markers — the set is `SPEC.md`'s, not
+  enumerated here — plus a readable `clip.md`), runs the distill procedure where a deck exists, and
+  builds the viewers. The distill judgment (what the lecturer said, condensed) lives in the
+  `distill-lecture` procedure; the deterministic slide-deck work it drives is the `slides`/`slides_cli`
+  parts (`lecture-slides`). The judgment-heavy work lives outside the Python package on purpose; the
+  three console scripts stay deterministic. **Delta:** none to build; do not fold correction or
+  distilling into the tool, and do not add a model backend to the package — the agent and its model
+  are the user's choice. _History: 2026-11-distill-lecture-stage, 2026-12-agent-agnostic-instructions._
 - **the viewer is built** *(scope, delivered)* — the `lecture-viewer` script and the
   `discovery`/`viewer`/`viewer_cli` parts are delivered; the viewer stage that the earlier
   Intent said did not exist is now the third stage of the pipeline.
