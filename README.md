@@ -40,7 +40,7 @@ flowchart TD
     classDef out fill:#dcfce7,stroke:#16a34a,color:#14532d;
 ```
 
-Download your lecture recordings (and optionally transcriptions), and run the pipeline with Claude or by yourself.
+Download your lecture recordings (and optionally transcriptions), and run the pipeline with Claude, Codex, or a local agent, or by yourself. **Make sure you have the appropriate rights to give the recordings and transcriptions to your AI agent.**
 
 To see an example, clone the repo and open [`workspace/example-course/`](workspace/example-course/): a short Neuromatch Academy lecture taken all the way through (the clip, its slides, the cleaned transcript, distilled notes, and the viewer), reused under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See its [`CREDITS.md`](workspace/example-course/CREDITS.md).
 
@@ -79,8 +79,10 @@ This installs the dependencies and all three commands: `lecture-transcribe`,
 1. **Add your recordings.** Put your lecture recording(s), and transcripts if you already
    have them, into `./workspace/<course-name>/`.
 
-2. **Run the `/transcript-pipeline` skill in Claude.** Tell it which outputs you want; by
-   default it makes them all.
+2. **Run the pipeline with an agent.** In Claude, run the `/transcript-pipeline` skill. With
+   another agent or framework — on a local or remote model — point it at the repo and it
+   follows [`AGENTS.md`](AGENTS.md) to drive the same steps. Either way, tell it which outputs
+   you want; by default it makes them all.
 
 3. **Or run the tools yourself.**
 
@@ -112,6 +114,12 @@ This installs the dependencies and all three commands: `lecture-transcribe`,
 
    The third command, `lecture-slides`, annotates a deck from per-slide notes, but those notes
    come from `distill-lecture`, so it runs as part of step 2 rather than on its own.
+
+**Your responsibility.** You choose which AI drives the pipeline, so it is on you to have the
+right to use it with your material: check that your chosen agent, service, or model is permitted
+to process these particular recordings and transcripts — under both the AI provider's terms and
+your own rights in the content. A hosted model receives everything you send it; a local one
+keeps it on your machine.
 
 ## Outputs
 

@@ -17,7 +17,7 @@ This repo turns a recording into a transcript, readable notes, and an interactiv
 
 1. **Transcribe** — `lecture-transcribe` writes `clip.vtt` (raw WebVTT) next to the file.
 2. **Clean** — you correct the transcript and write `clip.clean.vtt` and `clip.md`.
-3. **Distill** — for a lecture that has a slide deck (`clip.pdf`), the `distill-lecture` skill
+3. **Distill** — for a lecture that has a slide deck (`clip.pdf`), the `distill-lecture` procedure
    writes `clip.digest.md` and `clip.annotated.pdf`. It runs by default; skip it only when the
    user asks for **only the HTML with the cleaned transcript**.
 4. **View** — `lecture-viewer` writes `clip.html`, and one `index.html` per folder.
@@ -156,18 +156,19 @@ Either way, each subproblem is solved once.
 
 ### Doing many lectures (optional)
 
-Each lecture is independent. If you can delegate and judge it worthwhile (many files, or a
-long run), hand each lecture to its own subagent and work them in parallel. One subagent owns
-one lecture end to end — it cleans and then distills that lecture — so the clean and the
-distill for a lecture never split across agents. Doing them yourself, one after another, is
-equally correct.
+Each lecture is independent. If your framework can run work in parallel and it is worthwhile
+(many files, or a long run), give each lecture its own worker (in Claude Code, a subagent) and
+run them in parallel. One worker owns one lecture end to end — it cleans and then distills that
+lecture — so the clean and the distill for a lecture never split across workers. Doing them
+yourself, one after another, is equally correct.
 
 ## Step 3 — Distill the lecture (only when it has a slide deck)
 
 A lecture with a slide deck (`clip.pdf` beside the recording) is also distilled into readable
-notes — a `clip.digest.md` and a `clip.annotated.pdf`. Run the **`distill-lecture`** skill for
-it: that skill reads the slide text and `clip.clean.vtt`, writes the digest and the per-slide
-notes, and assembles the annotated PDF.
+notes — a `clip.digest.md` and a `clip.annotated.pdf`. Follow the **`distill-lecture`**
+procedure (`.claude/skills/distill-lecture/SKILL.md`) for it: that procedure reads the slide
+text and `clip.clean.vtt`, writes the digest and the per-slide notes, and assembles the
+annotated PDF.
 
 Distill **by default**. Skip it only when the user asked for *only the HTML with the cleaned
 transcript*, or when the recording has no `clip.pdf`. A lecture that already has both
