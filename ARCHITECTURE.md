@@ -1,4 +1,4 @@
-# Architecture Contract — v9
+# Architecture Contract — v10
 > Binding. The enforce skill holds the code to every clause here. Changing a contract
 > bumps its version, on purpose, with a History entry under `.architecture/history/`.
 > History store: `.architecture/history/`. Dates are UTC; today is 2026-12-28.
@@ -190,10 +190,12 @@ the contract; do not restate its field list or flag semantics here.
 - **keep-av-and-faster-whisper-pinned** *(error)* — do not loosen the `av>=11,<14.3` or
   `faster-whisper>=1.0,<2` caps, or `requires-python <3.14`, without re-checking that
   faster-whisper still calls `av.open(metadata_errors=...)`, still exposes
-  `tokenizer._LANGUAGE_CODES`, and that `av` still ships wheels for the Python range. `pypdf>=6,<7`
-  and `reportlab>=5,<6` are likewise pinned to their current major and isolated to `slides` (no
-  other part imports them). _Check: reader judgment of the `pyproject.toml` diff._
-  _History: 2026-10-pyav-metadata-errors-pin, 2026-11-distill-lecture-stage._
+  `tokenizer._LANGUAGE_CODES`, and that `av` still ships wheels for the Python range. `pypdf>=6,<8`
+  (majors 6 and 7; 7.x was verified against `slides.py`'s per-slide `text` read and the `annotate`
+  page merge before the cap was raised from `<7`) and `reportlab>=5,<6` are likewise pinned and
+  isolated to `slides` (no other part imports them); do not raise the `pypdf` cap to a new major
+  without re-checking those two `slides.py` uses. _Check: reader judgment of the `pyproject.toml`
+  diff._ _History: 2026-10-pyav-metadata-errors-pin, 2026-11-distill-lecture-stage, 2026-12-pypdf-7-and-ci._
 - **viewer-neutralizes-untrusted-input** *(error)* — the viewer renders an untrusted
   transcript and an untrusted video filename into a page a browser runs from `file://`, with
   no server and no runtime fetch, so it closes both injection vectors at render time and

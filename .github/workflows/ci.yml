@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The supported range from pyproject's requires-python (>=3.10,<3.14).
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+      # --locked fails if uv.lock is out of date with pyproject, so a stale lock is caught here.
+      - run: uv sync --locked
+      # Node is preinstalled on the runner, so the viewer's node-checked JS tests run (not skip).
+      - run: uv run pytest -q
+
+  smoke:
+    name: Slide + viewer smoke (real pypdf/reportlab, no model)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      # Exercise the pypdf/reportlab path end to end (unit tests do not merge a real deck):
+      # read per-slide text, then annotate the bundled example deck with one note per slide.
+      - name: Slide text + annotate round-trip
+        run: |
+          uv run lecture-slides text workspace/example-course/raw/Lecture01.pdf > slides.json
+          uv run python -c "import json; d=json.load(open('slides.json')); json.dump([{'slide': s['slide'], 'notes': 'ci smoke'} for s in d], open('notes.json', 'w'))"
+          uv run lecture-slides annotate workspace/example-course/raw/Lecture01.pdf --notes notes.json --out annotated.pdf --force
+      - name: Build the viewers
+        run: uv run lecture-viewer workspace/example-course --force
