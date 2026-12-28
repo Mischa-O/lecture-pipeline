@@ -39,7 +39,15 @@ body {
 .views button.active, .ctl.speed.active, .jump.off { background: var(--accent); color: #fff; border-color: var(--accent); }
 input[type="search"] { flex: 1; min-width: 140px; padding: 7px 10px; font: inherit;
   color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
-.count { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.count { color: var(--muted); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Match navigation on the recording page: the "k / n" counter between a previous and a next
+   button. The buttons are disabled (dimmed, no pointer) when a search has no matches. */
+.matchnav { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.nav { width: 28px; height: 30px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--card); color: var(--text); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+.nav:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.nav:disabled { opacity: 0.4; cursor: default; }
 
 /* The "?" shortcuts button and the popover it toggles. The popover is absolutely placed
    against the sticky toolbar (its positioned ancestor), dropping below the button's side. */
@@ -76,10 +84,20 @@ a.ts:hover { text-decoration: underline; }
 .seg.active { background: var(--accent-bg); box-shadow: inset 0 -2px 0 var(--accent); }
 .cue.match, .result { scroll-margin: 80px; }
 mark { background: var(--mark); color: var(--mark-text); border-radius: 3px; }
+/* The match the cursor is on, outlined so it reads over a playing (.active) line too. */
+.cue.current { outline: 2px solid var(--accent); outline-offset: -2px; }
+.seg.current { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 3px; }
 
 .player { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
 video { width: 100%; max-height: calc(100vh - 170px); background: #000; border-radius: 10px; }
 .now { color: var(--muted); font-size: 14px; min-height: 1.4em; font-variant-numeric: tabular-nums; }
+
+/* The dismissable "Resume at 12:34" bar under the video, shown on reopening a recording that
+   has a remembered position. Resume plays from there; the x closes it. */
+.resume { display: flex; align-items: center; gap: 10px; padding: 6px 10px; font-size: 14px;
+  background: var(--accent-bg); color: var(--text); border: 1px solid var(--accent); border-radius: 8px; }
+.resume .go { border: 0; background: var(--accent); color: #fff; border-radius: 6px; padding: 4px 12px; font: inherit; cursor: pointer; }
+.resume .x { margin-left: auto; border: 0; background: none; color: var(--muted); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px; }
 
 /* The controls row under the video: a picture-in-picture toggle, the playback-speed buttons
    (also keys 1..5; the active rate is highlighted), and, on a recording page, a jump button. */
@@ -180,19 +198,93 @@ a.open:hover { text-decoration: underline; }
     input.addEventListener("keydown", function (e) { if (e.key === "Escape") input.blur(); });
   }
 
-  // Replace a node's content with `text`, wrapping each case-insensitive occurrence of
-  // `query` in a <mark>. Builds text nodes and <mark> elements, so the text is never HTML.
-  function mark(node, text, query) {
-    node.textContent = "";
-    if (!query) { node.appendChild(document.createTextNode(text)); return; }
-    var lower = text.toLowerCase(), q = query.toLowerCase(), i = 0, j;
-    while ((j = lower.indexOf(q, i)) >= 0) {
-      if (j > i) node.appendChild(document.createTextNode(text.slice(i, j)));
-      var m = document.createElement("mark");
-      m.textContent = text.slice(j, j + query.length);
-      node.appendChild(m);
-      i = j + query.length;
+  // Search matching, shared by both pages: accent- and punctuation-insensitive, with bounded
+  // typo tolerance. A query matches a text when every query term matches some whole word of the
+  // text, so a multi-word query finds all its words in any order. A term matches a word when the
+  // folded term is a substring anywhere in the folded word (a prefix or part typed so far), or their
+  // edit distance is within a cap that grows with the term's length (termTol): a term of three
+  // characters or fewer must match exactly. searchRanges returns
+  // the character ranges to highlight in the ORIGINAL (untrusted) text, or null when it does not
+  // match; a range is always a whole word, so it maps back to the text by offset and markRanges
+  // renders it through textContent, never as HTML.
+  // A word is a run of Unicode letters/digits, keeping an apostrophe between two such runs so a
+  // contraction ("don't") stays one word; any other character splits.
+  var WORD_RE = /[\p{L}\p{N}]+(?:['\u2019][\p{L}\p{N}]+)*/gu;
+  function fold(s) {
+    // Lowercase, drop diacritics (NFD splits a letter from its combining marks, which the range
+    // removes, so "Uber" and "Über" fold alike), and drop apostrophes so "don't" folds to "dont".
+    return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['\u2019]/g, "");
+  }
+  function tokenize(text) { // the text's words as { s, e, n }: original start, original end, folded
+    var toks = [], m;
+    WORD_RE.lastIndex = 0;
+    while ((m = WORD_RE.exec(text))) toks.push({ s: m.index, e: m.index + m[0].length, n: fold(m[0]) });
+    return toks;
+  }
+  function queryTerms(q) { return tokenize(q).map(function (t) { return t.n; }); }
+  function termTol(len) { return len <= 3 ? 0 : len <= 6 ? 1 : 2; }
+  // Optimal string alignment distance (Levenshtein plus adjacent transposition as one edit, so a
+  // swapped pair of letters, the commonest typo, costs one), capped: it returns true when the
+  // distance is within cap, and bails out of a row that already exceeds it so a far pair is cheap.
+  function editWithin(a, b, cap) {
+    var al = a.length, bl = b.length;
+    if (Math.abs(al - bl) > cap) return false;
+    var prev2 = [], prev = [], cur = [], i, j;
+    for (j = 0; j <= bl; j++) prev[j] = j;
+    for (i = 1; i <= al; i++) {
+      cur[0] = i;
+      var best = i;
+      for (j = 1; j <= bl; j++) {
+        var cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+        var v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        if (i > 1 && j > 1 && a.charCodeAt(i - 1) === b.charCodeAt(j - 2) && a.charCodeAt(i - 2) === b.charCodeAt(j - 1))
+          v = Math.min(v, prev2[j - 2] + 1);
+        cur[j] = v;
+        if (v < best) best = v;
+      }
+      if (best > cap) return false; // the whole row is already past the cap, so the end will be too
+      prev2 = prev.slice(); prev = cur.slice();
     }
+    return prev[bl] <= cap;
+  }
+  function termMatchesWord(term, word) {
+    // A folded term found anywhere in the folded word matches (a prefix typed so far,
+    // "transf" -> "transformer", or a part, "net" -> "internet"); edit distance (for terms long
+    // enough to fuzz) then covers a typo or a longer query ("networks" -> "network").
+    if (word.indexOf(term) >= 0) return true;
+    var tol = termTol(term.length);
+    return tol > 0 && editWithin(term, word, tol);
+  }
+  function searchRanges(tokens, terms) {
+    if (!terms.length) return null;
+    var hit = [];
+    for (var ti = 0; ti < terms.length; ti++) {
+      var any = false;
+      for (var wi = 0; wi < tokens.length; wi++) {
+        if (termMatchesWord(terms[ti], tokens[wi].n)) { any = true; if (hit.indexOf(wi) < 0) hit.push(wi); }
+      }
+      if (!any) return null; // every term must appear somewhere, or the text does not match
+    }
+    // The matched word indices, in order, as ranges. WORD_RE words are separated by at least one
+    // non-word character, so the ranges are disjoint and already sorted here — no merging needed.
+    hit.sort(function (x, y) { return x - y; });
+    return hit.map(function (wi) { return [tokens[wi].s, tokens[wi].e]; });
+  }
+
+  // Replace a node's content with `text`, wrapping each highlight range (as searchRanges returns:
+  // sorted, non-overlapping, within the text) in a <mark>. Builds text nodes and <mark> elements,
+  // so the text is never HTML.
+  function markRanges(node, text, ranges) {
+    node.textContent = "";
+    if (!ranges || !ranges.length) { node.appendChild(document.createTextNode(text)); return; }
+    var i = 0;
+    ranges.forEach(function (r) {
+      if (r[0] > i) node.appendChild(document.createTextNode(text.slice(i, r[0])));
+      var m = document.createElement("mark");
+      m.textContent = text.slice(r[0], r[1]);
+      node.appendChild(m);
+      i = r[1];
+    });
     node.appendChild(document.createTextNode(text.slice(i)));
   }
 
@@ -227,15 +319,32 @@ a.open:hover { text-decoration: underline; }
 
   var RATES = [1, 1.25, 1.5, 1.75, 2];
   var SEEK_STEP = 5; // seconds the arrow keys skip
+  var SAVE_THROTTLE_S = 5; // save a playback position at most once per this many seconds of play
+  var MIN_RESUME_S = 5; // only remember, and only offer to resume, a position past this many seconds
+
+  // Pure helpers, tested in node (the repo proves pure JS that way). `stepIndex` wraps a cursor
+  // over `n` matches. `worthRemembering` is the save policy: remember a position only when it is
+  // not the finished end, is past the opening seconds, and is not still at or before a position
+  // the resume chip is offering (so ignoring the chip and briefly replaying the start does not
+  // discard the offered position).
+  function stepIndex(cursor, delta, n) { return (cursor + delta + n) % n; }
+  function worthRemembering(ended, t, offered) {
+    return !ended && t > MIN_RESUME_S && !(offered && t <= offered);
+  }
 
   // The player pane shared by both pages: the video and a controls row (a picture-in-picture
   // toggle, then the playback-speed buttons). Installs the page's single global keyboard
   // listener: `f` fullscreen, `m`/`p` picture-in-picture, space play/pause, Left/Right seek,
-  // digits 1..5 speed. All ignore keys typed into a field or held with a modifier, so a key
-  // typed in the search box is never caught as a shortcut. Returns the pane and the controls
-  // row (a recording page appends its jump button to it); the video is the shared `videoEl`.
-  function buildPlayer() {
+  // digits 1..5 speed, and `j` (jump to playing) when the page has registered `keyHooks.jump`.
+  // All ignore keys typed into a field or held with a modifier, so a key typed in the search
+  // box is never caught as a shortcut. `extraRows` are page-specific `[key, label]` pairs shown
+  // in the shortcuts popover (the recording page lists its jump and match keys; the overview
+  // passes none). Returns the pane, the controls row (a recording page appends its jump button
+  // to it), the help button and panel, and `keyHooks` for the page to wire `j`; the video is the
+  // shared `videoEl`.
+  function buildPlayer(extraRows) {
     var right = el("aside", { class: "pane player" });
+    var keyHooks = {}; // the page sets keyHooks.jump; `j` calls it only where it is set
     videoEl = el("video", { controls: true, preload: "metadata" });
     var speedBtns = RATES.map(function (r) {
       return el("button", { type: "button", class: "ctl speed", "data-r": r, text: r + "\u00d7" });
@@ -273,7 +382,9 @@ a.open:hover { text-decoration: underline; }
     // where pipOk holds, the same gate as the button and its m/p keys.
     var SHORTCUTS = [["Space", "Play / pause"], ["\u2190 / \u2192", "Back / forward 5s"], ["F", "Fullscreen"]];
     if (pipOk) SHORTCUTS.push(["M / P", "Picture-in-picture"]);
-    SHORTCUTS.push(["1 \u2013 5", "Playback speed"], ["\u2318 / Ctrl + K", "Search"], ["Ctrl + scroll", "Zoom text"], ["?", "This help"]);
+    SHORTCUTS.push(["1 \u2013 5", "Playback speed"]);
+    if (extraRows) extraRows.forEach(function (r) { SHORTCUTS.push(r); });
+    SHORTCUTS.push(["\u2318 / Ctrl + K", "Search"], ["Ctrl + scroll", "Zoom text"], ["?", "This help"]);
     var helpBtn = el("button", { type: "button", class: "help", title: "Keyboard shortcuts", "aria-label": "Keyboard shortcuts", "aria-expanded": "false", "aria-controls": "shortcuts-help", text: "?" });
     var helpPanel = el("div", { class: "help-panel hidden", id: "shortcuts-help" },
       [el("div", { class: "help-title", text: "Keyboard shortcuts" })].concat(SHORTCUTS.map(function (s) {
@@ -331,6 +442,9 @@ a.open:hover { text-decoration: underline; }
       if (e.key === "Escape") { setHelp(false); return; }
       if (e.key === "?") { e.preventDefault(); setHelp(helpPanel.classList.contains("hidden")); return; }
       if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFullscreen(); return; }
+      // `j` jumps the transcript back to the playing cue, but only on a page that registered the
+      // hook (the recording page); elsewhere it is left to the browser, so it stays typeable.
+      if (e.key === "j" || e.key === "J") { if (keyHooks.jump) { e.preventDefault(); keyHooks.jump(); } return; }
       // The m/p keys mirror the PiP button, so they act only where it is shown.
       if (pipOk && (e.key === "m" || e.key === "M" || e.key === "p" || e.key === "P")) { e.preventDefault(); togglePip(); return; }
       // Space and the arrows drive the video. Yield to a focused <video> (it handles them
@@ -347,7 +461,7 @@ a.open:hover { text-decoration: underline; }
       if (d >= 1 && d <= RATES.length) { e.preventDefault(); setRate(RATES[d - 1]); }
     });
 
-    return { right: right, controls: controls, helpBtn: helpBtn, helpPanel: helpPanel };
+    return { right: right, controls: controls, helpBtn: helpBtn, helpPanel: helpPanel, keyHooks: keyHooks };
   }
 
   // Pane-size limits. Keep equal to #app's grid-template-columns in the CSS (left minmax 320,
@@ -430,6 +544,8 @@ a.open:hover { text-decoration: underline; }
     // `following` is play-follow: while true, each timeupdate auto-scrolls the transcript to
     // the playing cue. The wheel/touch and jump listeners below flip it.
     var cues = data.cues, lineEls = [], textEls = [], activeIdx = -1, view = "lines", following = true;
+    // Each cue's words, folded once up front, so a keystroke only re-matches, never re-tokenizes.
+    var tokens = cues.map(function (c) { return tokenize(c.t); });
 
     var left = el("main", { id: "left", class: "pane" });
     left.appendChild(el("h1", { text: data.title || data.video }));
@@ -439,9 +555,14 @@ a.open:hover { text-decoration: underline; }
     var views = el("div", { class: "views" }, [btnLines, btnText]);
     var search = el("input", { id: "search", type: "search", placeholder: "Search transcript" });
     blurOnEscape(search);
-    var count = el("span", { class: "count" });
+    // The match cursor: a previous button, a "k / n" counter, and a next button. The buttons
+    // step the cursor; it is disabled while a search has no matches.
+    var prevBtn = el("button", { type: "button", class: "nav", text: "\u2039", title: "Previous match", "aria-label": "Previous match" });
+    var nextBtn = el("button", { type: "button", class: "nav", text: "\u203a", title: "Next match", "aria-label": "Next match" });
+    var count = el("span", { class: "count", "aria-live": "polite" }); // a screen reader announces the match count / "k / n"
+    var matchNav = el("div", { class: "matchnav" }, [prevBtn, count, nextBtn]);
     var jumpTop = el("button", { type: "button", class: "jump", text: "Jump to playing" });
-    var toolbar = el("div", { class: "toolbar" }, [views, search, count, jumpTop]);
+    var toolbar = el("div", { class: "toolbar" }, [views, search, matchNav, jumpTop]);
     left.appendChild(toolbar);
 
     var linesBody = el("div", { id: "lines", class: "body" });
@@ -474,7 +595,7 @@ a.open:hover { text-decoration: underline; }
     var jumpBottom = el("button", { type: "button", class: "jump jump-bottom", text: "Jump to playing" });
     left.appendChild(jumpBottom);
 
-    var player = buildPlayer();
+    var player = buildPlayer([["J", "Jump to playing"], ["Enter / \u21e7Enter", "Next / previous match"]]);
     var right = player.right;
     toolbar.appendChild(player.helpBtn);
     toolbar.appendChild(player.helpPanel);
@@ -488,6 +609,10 @@ a.open:hover { text-decoration: underline; }
     // the transcript; all share the follow state and re-couple on a click.
     var jumps = [jumpTop, jumpPlayer, jumpBottom];
     function follow(on) { following = on; jumps.forEach(function (b) { b.classList.toggle("off", !on); }); }
+    // The one jump-to-playing behavior, shared by the three buttons, the `j` key, and a line
+    // click: re-couple the transcript to playback and center the playing cue.
+    function jumpToPlaying() { follow(true); if (activeIdx >= 0) scrollToActive(); }
+    player.keyHooks.jump = jumpToPlaying;
 
     function activeEl(i) { return view === "lines" ? (lineEls[i] && lineEls[i].row) : (textEls[i] && textEls[i].seg); }
 
@@ -522,7 +647,8 @@ a.open:hover { text-decoration: underline; }
       textBody.classList.toggle("hidden", v !== "text");
       btnLines.classList.toggle("active", v === "lines");
       btnText.classList.toggle("active", v === "text");
-      if (activeIdx >= 0) scrollToActive();
+      // Keep centred whatever the reader is on: the stepped match while decoupled, else the cue.
+      if (!following && currentIdx >= 0) scrollToCursor(); else if (activeIdx >= 0) scrollToActive();
     }
     btnLines.addEventListener("click", function () { setView("lines"); });
     btnText.addEventListener("click", function () { setView("text"); });
@@ -541,51 +667,133 @@ a.open:hover { text-decoration: underline; }
 
     // Decouple the transcript from playback on a manual scroll (wheel or touch), and re-couple
     // it from any jump button. A ctrl+wheel is a zoom, not a scroll, so it leaves following on.
-    jumps.forEach(function (b) {
-      b.addEventListener("click", function () { follow(true); if (activeIdx >= 0) scrollToActive(); });
-    });
+    jumps.forEach(function (b) { b.addEventListener("click", jumpToPlaying); });
     left.addEventListener("wheel", function (e) { if (!e.ctrlKey && following) follow(false); });
     left.addEventListener("touchmove", function () { if (following) follow(false); });
 
-    videoEl.addEventListener("timeupdate", function () { setActive(indexAt(videoEl.currentTime), following); });
+    // Remembered playback position, best-effort: localStorage may be absent, full, or disabled
+    // (Safari private mode, or a file:// page where the browser blocks storage), so every access
+    // is guarded and a failure just means the position is not remembered. The key carries the
+    // page's own path because every file:// page shares one storage origin, so two recordings
+    // opened from disk must not overwrite each other's position.
+    var POS_KEY = "lecture-pos:" + location.pathname + "|" + data.video, lastSaved = 0;
+    // `resumeOffer` is the position the resume chip is currently offering (0 when none is shown):
+    // while it stands, a save must not overwrite it (see worthRemembering), so briefly replaying
+    // the start with the chip still up does not discard the offered position.
+    var resumeOffer = 0;
+    function savePos(t) { try { localStorage.setItem(POS_KEY, String(Math.floor(t))); } catch (err) {} }
+    function loadPos() { try { var v = localStorage.getItem(POS_KEY); return v == null ? null : parseFloat(v); } catch (err) { return null; } }
+    function clearPos() { try { localStorage.removeItem(POS_KEY); } catch (err) {} }
+    // Save on the way out, so a close between throttled writes is not lost; a finished recording
+    // is cleared by `ended` below, and worthRemembering keeps a close from re-saving its end.
+    function rememberPos() { if (worthRemembering(videoEl.ended, videoEl.currentTime, resumeOffer)) savePos(videoEl.currentTime); }
 
-    // Search. Only the cues whose highlight changes are rewritten each keystroke (the ones
-    // that stopped matching are cleared, the current matches are re-marked), so a long
-    // transcript is not fully rebuilt on every character.
-    var matches = [], lastQuery = null;
+    videoEl.addEventListener("timeupdate", function () {
+      var t = videoEl.currentTime;
+      setActive(indexAt(t), following);
+      if (resumeOffer && t > resumeOffer) resumeOffer = 0; // played past the offer: it is stale now
+      // Throttle: at most one write per SAVE_THROTTLE_S of playback.
+      if (worthRemembering(videoEl.ended, t, resumeOffer) && Math.abs(t - lastSaved) >= SAVE_THROTTLE_S) { lastSaved = t; savePos(t); }
+    });
+    window.addEventListener("pagehide", rememberPos);
+    document.addEventListener("visibilitychange", function () { if (document.hidden) rememberPos(); });
+    videoEl.addEventListener("ended", clearPos);
+
+    // Search. Only the cues whose highlight changes are rewritten each keystroke (the ones that
+    // stopped matching are cleared, the current matches are re-marked), so a long transcript is
+    // not fully rebuilt on every character. `matches` is the matching cue indices in order and
+    // `cursor` is the one the ‹/› buttons and Enter step through (its match carries `.current`).
+    var matches = [], cursor = -1, currentIdx = -1, lastQuery = null;
     function clearMark(i) {
       lineEls[i].txt.textContent = cues[i].t;
       textEls[i].seg.textContent = cues[i].t + " ";
       lineEls[i].row.classList.remove("match");
     }
+    function setCurrent(i) { // the single cursor highlight, moved across both views
+      if (currentIdx === i) return;
+      if (currentIdx >= 0) {
+        if (lineEls[currentIdx]) lineEls[currentIdx].row.classList.remove("current");
+        if (textEls[currentIdx]) textEls[currentIdx].seg.classList.remove("current");
+      }
+      currentIdx = i;
+      if (i >= 0) {
+        if (lineEls[i]) lineEls[i].row.classList.add("current");
+        if (textEls[i]) textEls[i].seg.classList.add("current");
+      }
+    }
+    function updateCount() {
+      count.textContent = !lastQuery ? "" : matches.length ? (cursor + 1) + " / " + matches.length : "no matches";
+      prevBtn.disabled = nextBtn.disabled = !matches.length;
+    }
+    // Scroll the current cursor match into the middle of the pane, in whichever view is shown.
+    function scrollToCursor() {
+      if (currentIdx < 0) return;
+      var t = activeEl(currentIdx);
+      if (t) t.scrollIntoView({ block: "center" });
+    }
+    function revealCursor() { // show the cursor's match: move the highlight and scroll it in
+      updateCount();
+      setCurrent(cursor >= 0 ? matches[cursor] : -1);
+      if (cursor < 0) return;
+      // Reading a match decouples play-follow (as a manual scroll does), so the next timeupdate
+      // does not snap the view back to the playing cue; a jump button or line click re-couples.
+      follow(false);
+      scrollToCursor();
+    }
+    function step(delta) { // move the cursor, wrapping at the ends
+      if (!matches.length) return;
+      cursor = stepIndex(cursor, delta, matches.length);
+      revealCursor();
+    }
     function runSearch(q) {
       if (q === lastQuery) return;
       lastQuery = q;
-      var ql = q.toLowerCase();
-      var next = [];
-      if (q) cues.forEach(function (c, i) { if (c.t.toLowerCase().indexOf(ql) >= 0) next.push(i); });
+      var terms = queryTerms(q);
+      var next = [], nextRanges = [];
+      if (terms.length) cues.forEach(function (c, i) {
+        var r = searchRanges(tokens[i], terms);
+        if (r) { next.push(i); nextRanges.push(r); }
+      });
       matches.forEach(function (i) { if (next.indexOf(i) < 0) clearMark(i); });
-      next.forEach(function (i) {
-        mark(lineEls[i].txt, cues[i].t, q);
-        mark(textEls[i].seg, cues[i].t + " ", q);
+      next.forEach(function (i, k) {
+        markRanges(lineEls[i].txt, cues[i].t, nextRanges[k]);
+        markRanges(textEls[i].seg, cues[i].t + " ", nextRanges[k]);
         lineEls[i].row.classList.add("match");
       });
       matches = next;
-      count.textContent = !q ? "" : matches.length ? matches.length + (matches.length === 1 ? " match" : " matches") : "no matches";
-      if (matches.length) { var t = activeEl(matches[0]); if (t) t.scrollIntoView({ block: "center" }); }
+      cursor = matches.length ? 0 : -1;
+      revealCursor();
     }
     search.addEventListener("input", function () { runSearch(search.value.trim()); });
+    // Enter steps to the next match, Shift+Enter to the previous; the ‹/› buttons do the same.
     search.addEventListener("keydown", function (e) {
       if (e.key !== "Enter" || !matches.length) return;
       e.preventDefault();
-      var next = matches.find(function (i) { return i > activeIdx; });
-      var i = next != null ? next : matches[0];
-      setActive(i, true);
+      step(e.shiftKey ? -1 : 1);
     });
+    prevBtn.addEventListener("click", function () { step(-1); });
+    nextBtn.addEventListener("click", function () { step(1); });
+    updateCount(); // disable the nav until a search has matches
 
-    // Open at a "#t=<seconds>" fragment (e.g. the overview's "open page" link) if present.
+    // The dismissable "Resume at 12:34" bar, shown under the video when a remembered position is
+    // worth offering. Resume plays from there and clears the bar; the x just closes it.
+    function showResumeChip(t) {
+      resumeOffer = t; // stands until the chip is acted on, dismissed, or played past (see above)
+      var go = el("button", { type: "button", class: "go", text: "Resume" });
+      var x = el("button", { type: "button", class: "x", text: "\u00d7", "aria-label": "Dismiss" });
+      var chip = el("div", { class: "resume" }, [el("span", { text: "Resume at " + clock(t) }), go, x]);
+      function close() { resumeOffer = 0; if (chip.parentNode) chip.parentNode.removeChild(chip); }
+      // Resume seeks there and re-couples play-follow (like a line click), then clears the offer.
+      go.addEventListener("click", function () { play(data.video, t); setActive(indexAt(t), true); follow(true); close(); });
+      x.addEventListener("click", close);
+      right.insertBefore(chip, videoEl.nextSibling); // directly under the video
+    }
+
+    // Open at a "#t=<seconds>" fragment (e.g. the overview's "open page" link) if present. An
+    // explicit deep-link wins over a remembered position; otherwise offer to resume.
     var opened = hashSeconds();
     if (opened != null) { play(data.video, opened); setActive(indexAt(opened), true); }
+    else { var saved = loadPos(); if (saved != null && saved > MIN_RESUME_S) showResumeChip(saved); }
   }
 
   function buildCollectionPage() {
@@ -594,11 +802,13 @@ a.open:hover { text-decoration: underline; }
     left.appendChild(el("h1", { text: data.title }));
     var search = el("input", { id: "search", type: "search", placeholder: "Search all videos" });
     blurOnEscape(search);
-    var count = el("span", { class: "count" });
+    var count = el("span", { class: "count", "aria-live": "polite" }); // a screen reader announces the match count / "k / n"
     var toolbar = el("div", { class: "toolbar" }, [search, count]);
     left.appendChild(toolbar);
     var results = el("div", { id: "results", class: "body" });
     left.appendChild(results);
+    // Each recording's cues tokenized once, so a keystroke across the whole folder only re-matches.
+    data.videos.forEach(function (v) { v.tok = v.cues.map(function (c) { return tokenize(c.t); }); });
 
     var player = buildPlayer();
     var right = player.right;
@@ -621,16 +831,17 @@ a.open:hover { text-decoration: underline; }
     }
     function showResults(q) {
       results.textContent = "";
+      var terms = queryTerms(q);
       var total = 0;
       data.videos.forEach(function (v) {
-        var hits = v.cues.filter(function (c) { return c.t.toLowerCase().indexOf(q.toLowerCase()) >= 0; });
-        if (!hits.length) return;
-        var group = el("div", { class: "group" }, [el("div", { class: "group-title", text: v.title })]);
-        hits.forEach(function (c) {
+        var rows = [];
+        v.cues.forEach(function (c, ci) {
+          var ranges = searchRanges(v.tok[ci], terms);
+          if (!ranges) return;
           total++;
           var ts = el("a", { class: "ts", href: v.video + "#t=" + c.s, text: clock(c.s) });
           var snip = el("span", { class: "snip" });
-          mark(snip, c.t, q);
+          markRanges(snip, c.t, ranges);
           var open = el("a", { class: "open", href: v.page + "#t=" + c.s, text: "page" });
           open.addEventListener("click", function (e) { e.stopPropagation(); });
           var row = el("div", { class: "result" }, [ts, snip, open]);
@@ -641,9 +852,11 @@ a.open:hover { text-decoration: underline; }
             play(v.video, c.s);
             now.textContent = v.title + " \u00b7 " + clock(c.s);
           });
-          group.appendChild(row);
+          rows.push(row);
         });
-        results.appendChild(group);
+        if (!rows.length) return;
+        results.appendChild(el("div", { class: "group" },
+          [el("div", { class: "group-title", text: v.title })].concat(rows)));
       });
       count.textContent = total ? total + (total === 1 ? " match" : " matches") : "no matches";
     }
