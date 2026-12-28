@@ -1,7 +1,7 @@
-# Architecture Contract — v8
+# Architecture Contract — v9
 > Binding. The enforce skill holds the code to every clause here. Changing a contract
 > bumps its version, on purpose, with a History entry under `.architecture/history/`.
-> History store: `.architecture/history/`. Dates are UTC; today is 2026-12-18.
+> History store: `.architecture/history/`. Dates are UTC; today is 2026-12-28.
 
 `lecture-pipeline` is a local command-line toolkit. Its first console script,
 `lecture-transcribe`, transcribes one media file or a directory of them with faster-whisper
@@ -219,17 +219,20 @@ the contract; do not restate its field list or flag semantics here.
   shortcut, taken before the next guard; then yield on any meta/ctrl/alt modifier; add a new
   shortcut there, never as a second global listener (the search box's own element-level listener
   is not the global one). The single-key shortcuts — `f`, space, `ArrowLeft`/`ArrowRight`,
-  `m`/`p`, digits `1`–`5`, `?` (toggle the shortcuts popover), and `Escape` (close it) — are
-  intentionally global and not focus-gated behind an opt-in or remappable (a
+  `m`/`p`, digits `1`–`5`, `j` (jump to playing), `?` (toggle the shortcuts popover), and
+  `Escape` (close it) — are intentionally global and not focus-gated behind an opt-in or remappable (a
   deliberate WCAG 2.1.4 (Character Key Shortcuts) tradeoff the user chose for the whole set,
   mitigated by the typing/modifier guard), so do not "fix" them into focus-gating. Two
   additional yields are by design, not accidents to remove: space and the arrows also yield
   when the `<video>` itself is focused (it drives those natively and identically) and, on the
   overview before a recording is loaded (`!videoEl.src`), so the results list still scrolls;
   `m`/`p` fire only where `pipOk` holds (same gate as the PiP button, rule
-  `capability-gated-control-rendering`). _Check: grep `addEventListener("keydown"` in
-  `viewer.py`; the `document`-level one is unique, and its single-key set matches this list._
-  _History: 2026-10-viewer-interactive-controls, 2026-10-viewer-more-controls, 2026-11-distill-lecture-stage._
+  `capability-gated-control-rendering`); `j` fires only where the page registered
+  `keyHooks.jump` (the recording page), so it stays typeable on the overview, which has no
+  playing cue to jump to. The recording page's match stepping (`Enter`/`Shift+Enter`) is on the
+  search box's own element listener, not this global one. _Check: grep `addEventListener("keydown"`
+  in `viewer.py`; the `document`-level one is unique, and its single-key set matches this list._
+  _History: 2026-10-viewer-interactive-controls, 2026-10-viewer-more-controls, 2026-11-distill-lecture-stage, 2026-12-viewer-search-cursor-resume._
 - **capability-gated-control-rendering** *(warn)* — a viewer control the browser may not
   support is rendered only behind a feature-detection gate, and its keyboard shortcut shares
   that same gate so the key never acts where the button is absent. The first such control is
@@ -247,6 +250,19 @@ the contract; do not restate its field list or flag semantics here.
   follow state toggled across all by `follow(on)`, all re-coupling on click. Do not add a
   second copy with its own state. _Check: reader judgment that a multi-site control holds one
   state and one handler, not per-site duplicates._ _History: 2026-10-viewer-more-controls._
+- **viewer-position-persists-best-effort** *(warn)* — the recording page is the one viewer that
+  keeps state across a reload: the playback position, in `localStorage`. Every access
+  (`savePos`/`loadPos`/`clearPos`) is wrapped in `try/catch` and degrades to "not remembered",
+  because storage may be absent, full, or disabled (Safari private mode, or a `file://` page
+  where the browser blocks it). The key carries `location.pathname` (`"lecture-pos:" +
+  location.pathname + "|" + data.video`) because every `file://` page shares one opaque storage
+  origin, so two recordings opened from disk must not collide; the untrusted `data.video` is only
+  ever a key, never a DOM sink. A position is remembered only while it is worth resuming — past
+  `MIN_RESUME_S` and not at the finished end (`rememberPos` guards the `pagehide`/
+  `visibilitychange` saves, and `ended` clears it), so opening-and-closing without playing cannot
+  overwrite the saved position and a finished recording reopens at the start. A `#t=` deep-link wins
+  over a saved position. _Check: reader judgment that every `localStorage` access in `viewer.py`
+  is guarded and the key includes `location.pathname`._ _History: 2026-12-viewer-search-cursor-resume._
 
 ## Intent
 

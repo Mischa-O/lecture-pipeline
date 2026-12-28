@@ -241,11 +241,17 @@ A **per-recording page** shows the player beside the transcript, and:
   marker.
 - **Play-follow**: the cue playing now is highlighted. The transcript scrolls to keep it
   centered until you scroll the transcript yourself, which decouples the two so you can read
-  ahead or behind; a **Jump to playing** button lights up, and clicking it re-couples them
-  and centers the playing cue. Clicking a line also re-couples from that line. The same button
-  appears in the toolbar, in the player row, and across the foot of the transcript, all kept in
-  sync, so it is in reach wherever you have scrolled.
-- A **search box** that highlights matches in the transcript and jumps to them.
+  ahead or behind; a **Jump to playing** button lights up, and clicking it (or pressing `j`)
+  re-couples them and centers the playing cue. Clicking a line also re-couples from that line.
+  The same button appears in the toolbar, in the player row, and across the foot of the
+  transcript, all kept in sync, so it is in reach wherever you have scrolled.
+- A **search box** that matches despite accents, punctuation, and small typos, and finds every
+  word of a multi-word query in any order. Matches are highlighted; a counter
+  shows the current one and the total (`3 / 12`), and the ‹ / › buttons — or Enter and
+  Shift+Enter — step through them.
+- **Resume**: it remembers where you were in the recording and, on reopening, offers a
+  dismissable "Resume at 12:34" bar. A `#t=` link in the address takes precedence over it, and
+  finishing the recording forgets the position.
 - A timestamp that is also a real link to the video at that time, so a modifier-click or
   right-click opens just the video there in a new tab.
 
@@ -275,8 +281,9 @@ Both pages share these player and reading controls:
   the transcript text, like zooming a PDF, leaving the video unchanged.
 
 The page ignores the keyboard shortcuts while you type in the search box; `Cmd+K` (`Ctrl+K`)
-focuses the search box from anywhere else on the page. These controls hold no state across a
-reload.
+focuses the search box from anywhere else on the page. A recording page remembers your
+playback position across a reload (offered as the dismissable resume above); the other
+controls — the view, search, speed, zoom, and split — hold no state across a reload.
 
 ## The slide tools and the distilled lecture
 

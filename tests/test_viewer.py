@@ -115,7 +115,7 @@ def test_recording_page_wires_its_controls():
     # Async play-follow: timeupdate scrolls only while following; a manual wheel/touch decouples
     # and any of the three synced jump buttons (or a line click) re-couples. The playing line is
     # centered, not merely scrolled into the nearest edge.
-    assert "setActive(indexAt(videoEl.currentTime), following)" in script, "timeupdate scroll is gated by follow state"
+    assert "var t = videoEl.currentTime;" in script and "setActive(indexAt(t), following)" in script, "timeupdate scroll is gated by follow state"
     assert re.search(r'"touchmove".*?if \(following\) follow\(false\)', script), "a manual touch decouples"
     assert "following = on; jumps.forEach" in script, "all jump buttons share the follow state"
     assert "var jumps = [jumpTop, jumpPlayer, jumpBottom]" in script, "the three buttons are in one array"
@@ -337,6 +337,184 @@ def test_generated_script_is_valid_javascript(tmp_path):
     source.write_text(script, encoding="utf-8")
     result = subprocess.run([node, "--check", str(source)], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
+
+
+def _matcher_source(script: str) -> str:
+    """The search matcher's pure functions, lifted from the inlined script so they can be run in
+    node — the same technique as test_splitter_clamp_keeps_both_panes_open, because a
+    string-presence assert cannot tell an accent fold or a typo cap from a broken one."""
+    parts = [re.search(r"var WORD_RE = [^;]*;", script).group(0)]
+    for fn in ("fold", "tokenize", "queryTerms", "termTol", "editWithin", "termMatchesWord", "searchRanges"):
+        parts.append(re.search(r"function " + fn + r"\(.*?\n  \}", script, re.DOTALL).group(0))
+    return "\n".join(parts)
+
+
+def test_search_matcher_folds_accents_tolerates_typos_and_highlights_whole_words(tmp_path):
+    # The matcher is pure logic, so it is checked for real in node: it must fold accents and
+    # punctuation, tolerate a bounded typo, keep short queries exact (no fuzz into noise), find
+    # every term of a multi-word query in any order, and return whole-word ranges that map back
+    # to the original text. Skipped where node is absent.
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    script = script_of(render_video_page(a_document(), "clip.mp4", "t"))
+    probe = r"""
+      function hl(text, q) { var r = searchRanges(tokenize(text), queryTerms(q));
+        return r && r.map(function (x) { return text.slice(x[0], x[1]); }); }
+      console.log(JSON.stringify({
+        exact: hl("Neural networks learn", "neural"),
+        accentInQuery: hl("Uber alles", "\u00fcber"),
+        accentInText: hl("\u00dcber alles", "uber"),
+        contraction: hl("I don\u2019t know", "dont"),
+        typoTransposition: hl("the neural net", "nueral"),
+        shortStaysExact: searchRanges(tokenize("the car"), queryTerms("cat")),
+        multiTermAnyOrder: hl("machine learning models", "models machine"),
+        noMatch: searchRanges(tokenize("hello world"), queryTerms("zebra")),
+        prefixWhileTyping: hl("transformer block", "transf"),
+        longQueryDoesNotOvermatchShortWord: searchRanges(tokenize("the works here"), queryTerms("networks")),
+        // The tolerance cap grows with term length (termTol: 0 / 1 / 2 for <=3 / <=6 / >=7). Pin
+        // each bucket so an over-tolerant or off-by-one cap is caught, not just the <=3 boundary.
+        tol4OneEdit: hl("the cart here", "care"),
+        tol4TwoEdits: searchRanges(tokenize("the cope here"), queryTerms("care")),
+        tol6OneEdit: hl("the modles here", "models"),
+        tol6TwoEdits: searchRanges(tokenize("the module here"), queryTerms("models")),
+        // The widest bucket: a term of 7+ characters tolerates two edits but not three.
+        tol9TwoEdits: hl("the algoxithx here", "algorithm"),
+        tol9ThreeEdits: searchRanges(tokenize("the algoxixhx here"), queryTerms("algorithm")),
+        // A term matches a word as a substring anywhere, not only as a prefix.
+        substringMiddle: hl("the internet here", "net")
+      }));
+    """
+    source = tmp_path / "matcher.js"
+    source.write_text(_matcher_source(script) + "\n" + probe, encoding="utf-8")
+    result = subprocess.run([node, str(source)], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out["exact"] == ["Neural"], "a plain query highlights the matched word"
+    assert out["accentInQuery"] == ["Uber"] and out["accentInText"] == ["\u00dcber"], "accents fold both ways"
+    assert out["contraction"] == ["don\u2019t"], "an apostrophe stays inside the word, so 'dont' highlights 'don’t' whole"
+    assert out["typoTransposition"] == ["neural"], "a transposed pair of letters still matches"
+    assert out["shortStaysExact"] is None, "a 3-letter query does not fuzz (cat !~ car)"
+    assert out["multiTermAnyOrder"] == ["machine", "models"], "every term matches, in any order"
+    assert out["noMatch"] is None, "a word that is nowhere returns no match"
+    assert out["prefixWhileTyping"] == ["transformer"], "a prefix typed so far matches its word"
+    assert out["longQueryDoesNotOvermatchShortWord"] is None, "'networks' must not match the unrelated word 'works'"
+    assert out["tol4OneEdit"] == ["cart"], "a 4-char term tolerates one edit"
+    assert out["tol4TwoEdits"] is None, "a 4-char term does not tolerate two edits (care !~ cope)"
+    assert out["tol6OneEdit"] == ["modles"], "a 6-char term tolerates one edit"
+    assert out["tol6TwoEdits"] is None, "a 6-char term does not fuzz into noise (models !~ module)"
+    assert out["tol9TwoEdits"] == ["algoxithx"], "a 7+-char term tolerates two edits"
+    assert out["tol9ThreeEdits"] is None, "a 7+-char term does not tolerate three edits"
+    assert out["substringMiddle"] == ["internet"], "a term matches as a substring anywhere, not only a prefix"
+
+
+def test_cursor_step_and_resume_policy_are_correct(tmp_path):
+    # Two pure helpers decide the trickiest resume/cursor logic (the cursor wrap, and whether a
+    # position is worth remembering — the latter already had to be fixed once). Run them in node
+    # so a semantically-broken refactor fails, not just a renamed string. Skipped where node absent.
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    script = script_of(render_video_page(a_document(), "clip.mp4", "t"))
+    parts = [re.search(r"var MIN_RESUME_S = [^;]*;", script).group(0)]
+    for fn in ("stepIndex", "worthRemembering"):
+        # Non-greedy to the first "}\n" — handles the one-line stepIndex and the multi-line one.
+        parts.append(re.search(r"function " + fn + r"\(.*?\}\n", script, re.DOTALL).group(0))
+    probe = r"""
+      console.log(JSON.stringify({
+        wrapForward: [stepIndex(2, 1, 3), stepIndex(2, 1, 3) === 0],   // 2 -> wraps to 0
+        wrapBack: stepIndex(0, -1, 3),                                  // 0 -> wraps to 2
+        stepMid: stepIndex(0, 1, 3),
+        finishedNotSaved: worthRemembering(true, 600, 0),               // ended -> never
+        openingNotSaved: worthRemembering(false, 3, 0),                 // <= MIN_RESUME_S -> no
+        normalSaved: worthRemembering(false, 600, 0),                   // mid-play -> yes
+        offerNotClobbered: worthRemembering(false, 2, 2400),            // below a standing offer -> no
+        pastOfferSaved: worthRemembering(false, 2500, 2400)             // played past the offer -> yes
+      }));
+    """
+    source = tmp_path / "resume.js"
+    source.write_text("\n".join(parts) + "\n" + probe, encoding="utf-8")
+    result = subprocess.run([node, str(source)], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out["wrapForward"] == [0, True] and out["wrapBack"] == 2 and out["stepMid"] == 1, "the cursor wraps at both ends"
+    assert out["finishedNotSaved"] is False, "a finished recording is not remembered"
+    assert out["openingNotSaved"] is False, "a position in the opening seconds is not remembered"
+    assert out["normalSaved"] is True, "a mid-play position is remembered"
+    assert out["offerNotClobbered"] is False, "a brief replay below a standing resume offer does not overwrite it"
+    assert out["pastOfferSaved"] is True, "once played past the offer, the position is remembered again"
+
+
+def test_recording_page_wires_the_match_cursor():
+    # The search box reports the cursor as "k / n", steps with the ‹/› buttons and Enter
+    # (Shift+Enter back), wrapping, and the stepped match carries a single `.current` highlight
+    # moved across both views. The buttons are disabled while a search has no matches.
+    page = render_video_page(a_document(), "clip.mp4", "t")
+    script = script_of(page)
+    style = re.search(r"<style>\n(.*?)\n</style>", page, re.DOTALL).group(1)
+    assert '(cursor + 1) + " / " + matches.length' in script, "the counter reads k / n"
+    assert 'class: "nav"' in script and '"aria-label": "Previous match"' in script and '"aria-label": "Next match"' in script, "labelled prev/next buttons"
+    assert "cursor = stepIndex(cursor, delta, matches.length)" in script, "the cursor steps through the wrapping helper"
+    assert 'prevBtn.addEventListener("click", function () { step(-1); })' in script, "prev steps back"
+    assert 'nextBtn.addEventListener("click", function () { step(1); })' in script, "next steps forward"
+    assert "step(e.shiftKey ? -1 : 1)" in script, "Enter steps forward, Shift+Enter back"
+    assert "prevBtn.disabled = nextBtn.disabled = !matches.length" in script, "the nav is disabled with no matches"
+    assert ".cue.current" in style and ".seg.current" in style, "the current match is styled in both views"
+    assert script.count("function setCurrent(") == 1, "one cursor highlight, moved (not copied per view)"
+    # Stepping to a match decouples play-follow, so a timeupdate during playback does not snap the
+    # view off the match the reader is on.
+    assert re.search(r"function revealCursor\(\)[^}]*follow\(false\);\s*scrollToCursor\(\);", script, re.DOTALL), "revealing a match decouples play-follow"
+
+
+def test_recording_page_search_uses_the_shared_fuzzy_matcher():
+    # Both the filtering and the highlighting go through the shared matcher, not a private
+    # substring scan, so the fuzzy behavior is identical on both pages.
+    video = script_of(render_video_page(a_document(), "clip.mp4", "t"))
+    collection = script_of(render_collection_page([CollectionEntry("L1", "a.mp4", "a.html", a_document())], "C"))
+    assert "toLowerCase().indexOf" not in video, "no leftover case-insensitive substring search"
+    assert video.count("function searchRanges(") == 1 and video.count("function markRanges(") == 1, "one matcher, one highlighter"
+    # Each page filters with searchRanges and highlights with markRanges.
+    assert "var r = searchRanges(tokens[i], terms)" in video, "the recording page filters through the matcher"
+    assert "var ranges = searchRanges(v.tok[ci], terms)" in collection, "the overview filters through the matcher"
+    assert video.count("markRanges(") >= 3, "line, full-text, and snippet highlights all go through markRanges"
+
+
+def test_j_key_jumps_to_playing_through_the_one_listener_and_a_shared_hook():
+    # `j` is wired in the single global keydown listener (not a second one), guarded so it only
+    # acts where the page registered keyHooks.jump (the recording page), and it runs the same
+    # jumpToPlaying the three buttons do — one behavior, several triggers.
+    script = script_of(render_video_page(a_document(), "clip.mp4", "t"))
+    assert script.count('document.addEventListener("keydown"') == 1, "still one global keydown listener"
+    assert 'if (e.key === "j" || e.key === "J") { if (keyHooks.jump)' in script, "j is handled in that listener, gated on the hook"
+    assert "function jumpToPlaying()" in script and "player.keyHooks.jump = jumpToPlaying" in script, "the key runs the shared jump behavior"
+    assert 'jumps.forEach(function (b) { b.addEventListener("click", jumpToPlaying); })' in script, "the buttons run the same function"
+    assert '["J", "Jump to playing"]' in script and '"Next / previous match"' in script, "the help popover lists the new keys"
+
+
+def test_recording_page_remembers_and_offers_to_resume_the_position():
+    # Playback position is saved best-effort to localStorage, keyed by the page's own path (so
+    # two file:// pages do not collide), every access guarded so disabled storage just means no
+    # memory. On reopening, a dismissable chip offers to resume; a #t= deep-link wins over it,
+    # and finishing the recording forgets the position.
+    page = render_video_page(a_document(), "clip.mp4", "t")
+    script = script_of(page)
+    style = re.search(r"<style>\n(.*?)\n</style>", page, re.DOTALL).group(1)
+    assert 'POS_KEY = "lecture-pos:" + location.pathname + "|" + data.video' in script, "the key includes the page path"
+    assert "try { localStorage.setItem(POS_KEY, String(Math.floor(t))); } catch (err) {}" in script, "the save is guarded"
+    assert "var v = localStorage.getItem(POS_KEY); return v == null ? null : parseFloat(v); } catch (err) { return null; }" in script, "the read is guarded and degrades to no memory"
+    assert "try { localStorage.removeItem(POS_KEY); } catch (err) {}" in script, "the clear is guarded"
+    assert "Math.abs(t - lastSaved) >= SAVE_THROTTLE_S" in script, "writes are throttled, not one per timeupdate"
+    assert 'window.addEventListener("pagehide"' in script and '"visibilitychange"' in script, "position is saved on the way out too"
+    assert 'videoEl.addEventListener("ended", clearPos)' in script, "a finished recording forgets its position"
+    # The on-the-way-out saves go through rememberPos, which skips a finished recording (so `ended`
+    # is not undone by a pagehide re-save at the end) and skips a position still in the opening
+    # seconds (so opening and closing without playing cannot overwrite a good saved position).
+    assert "window.addEventListener(\"pagehide\", rememberPos)" in script, "pagehide saves through the guard"
+    assert "function rememberPos() { if (worthRemembering(videoEl.ended, videoEl.currentTime, resumeOffer)) savePos(videoEl.currentTime); }" in script, "the exit save goes through the worthRemembering policy"
+    assert "worthRemembering(videoEl.ended, t, resumeOffer) && Math.abs(t - lastSaved) >= SAVE_THROTTLE_S" in script, "the throttled save also goes through the policy"
+    assert "function showResumeChip(t)" in script and 'text: "Resume at " + clock(t)' in script, "a resume chip labelled with the time"
+    assert ".resume" in style and ".resume .go" in style, "the chip is styled"
+    assert re.search(r"if \(opened != null\) \{.*?\}\s*else \{ var saved = loadPos\(\);", script, re.DOTALL), "a deep-link wins over a saved position"
 
 
 def test_collection_page_lists_each_recording_with_relative_paths():

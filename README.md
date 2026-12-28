@@ -149,8 +149,10 @@ Controls:
 
 - **Speed** `1`–`5`; **play/pause** space; **seek** ±5 s with the arrow keys.
 - **Fullscreen** `f`; **picture-in-picture** `m` / `p` (where the browser supports it).
-- **Search** `Cmd+K` / `Ctrl+K` to focus; matches highlight and jump.
-- **Jump to playing** re-centres the transcript after you scroll away.
+- **Search** `Cmd+K` / `Ctrl+K` to focus; it ignores accents, punctuation, and small typos,
+  shows the match count (`3 / 12`), and steps through matches with ‹ / › or Enter / Shift+Enter.
+- **Jump to playing** `j` re-centers the transcript after you scroll away.
+- **Resume** a recording where you left off, offered as a dismissable bar when you reopen it.
 - A draggable divider between the panes, and ctrl-wheel text zoom. Press `?` for the full list.
 
 Shortcuts work everywhere except the search box. Pages are titled `<filename>: <subject>`.
